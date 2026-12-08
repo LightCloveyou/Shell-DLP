@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>GuardCmdPolicy</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <NativeLib>Shared</NativeLib>
+    <PublishAot>true</PublishAot>
+    <StripSymbols>false</StripSymbols>
+    <OptimizationPreference>Speed</OptimizationPreference>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+    <GuardPolicyRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</GuardPolicyRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="GuardCmdAnalysis.csproj" AdditionalProperties="GuardPolicyRoot=$(GuardPolicyRoot)" GlobalPropertiesToRemove="PublishAot;NativeLib;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+</Project>

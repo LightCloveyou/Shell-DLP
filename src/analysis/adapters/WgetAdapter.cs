@@ -25,28 +25,47 @@ namespace PowerShell7Guard
                 "no-config --no-config", "network --no-proxy --inet4-only -4 --inet6-only -6");
             static readonly Dictionary<string, bool> WgetArity = new Dictionary<string, bool>(StringComparer.Ordinal)
             {
-                ["--config"] = true, ["-e"] = true, ["--execute"] = true
+                ["--config"] = true,
+                ["-e"] = true,
+                ["--execute"] = true
             };
 
             void Wget(object command, Payload? pipe)
             {
                 var call = ReadNative(command, WgetOptions, longEquals: true, exactShort: true, otherArity: WgetArity);
-                if (call.Has("informational")) return;
+                if (call.Has("informational"))
+                    return;
                 if (call.Error == "missing-option-value")
-                { Send("wget", null, Array.Empty<Payload>(), call.Error); return; }
+                {
+                    RecordOutboundTransferDecision("wget", null, Array.Empty<Payload>(), call.Error);
+                    return;
+                }
                 string? issue = call.Error;
                 var arguments = new Dictionary<string, NativeArgument>(StringComparer.Ordinal);
                 var headers = new Dictionary<string, NativeArgument>(StringComparer.OrdinalIgnoreCase);
                 foreach (var (option, arg) in call.Options)
                 {
-                    if (option != "header") { arguments[option] = arg; continue; }
-                    if (arg.Text == null) { issue ??= "header-value"; headers["\0" + headers.Count] = arg; continue; }
-                    if (arg.Text.Length == 0) { headers.Clear(); continue; }
+                    if (option != "header")
+                    {
+                        arguments[option] = arg;
+                        continue;
+                    }
+                    if (arg.Text == null)
+                    {
+                        issue ??= "header-value";
+                        headers["\0" + headers.Count] = arg;
+                        continue;
+                    }
+                    if (arg.Text.Length == 0)
+                    {
+                        headers.Clear();
+                        continue;
+                    }
                     int colon = arg.Text.IndexOf(':');
                     if (colon <= 0 || arg.Text.Contains('\n') ||
                         arg.Text.Take(colon).Any(c => c is (' ' or '\t' or '\r' or '\v' or '\f')))
                     {
-                        Send("wget", null, Array.Empty<Payload>(), "header-value");
+                        RecordOutboundTransferDecision("wget", null, Array.Empty<Payload>(), "header-value");
                         return;
                     }
                     headers[arg.Text.Substring(0, colon)] = arg;
@@ -60,13 +79,15 @@ namespace PowerShell7Guard
                     (arguments.ContainsKey("body-data") && arguments.ContainsKey("body-file"));
                 if (conflictingBody && call.Error == null)
                 {
-                    Send("wget", null, Array.Empty<Payload>(), "option-conflict");
+                    RecordOutboundTransferDecision("wget", null, Array.Empty<Payload>(), "option-conflict");
                     if (arguments.TryGetValue("log", out var log))
                         InvalidateOutputFile(NativeText(log, "wget-output"), dashMeansStdout: true);
                     return;
                 }
-                if (conflictingBody) issue ??= "option-conflict";
-                if (missingMethod) issue ??= "wget-body-method";
+                if (conflictingBody)
+                    issue ??= "option-conflict";
+                if (missingMethod)
+                    issue ??= "wget-body-method";
                 var methodText = method?.Text;
                 if (hasMethod && (string.IsNullOrEmpty(methodText) || methodText.IndexOfAny(new[] { ' ', '\r', '\n', '\t' }) >= 0))
                     issue ??= "method-value";
@@ -80,7 +101,8 @@ namespace PowerShell7Guard
                 var shared = new List<Payload>();
                 foreach (var (name, arg) in arguments)
                 {
-                    if (name is "post-file" or "body-file") shared.Add(NativeFile(arg.Text, "wget:" + name));
+                    if (name is "post-file" or "body-file")
+                        shared.Add(NativeFile(arg.Text, "wget:" + name));
                     else if (name is "post-data" or "body-data" or "user-agent" or "referer" or
                         "http-user" or "http-password" or "proxy-user" or "proxy-password")
                         shared.Add(NativeText(arg, "wget:" + name));
@@ -94,7 +116,8 @@ namespace PowerShell7Guard
                 if (hasMethod && method != null)
                 {
                     var requestMethod = NativeText(method, "wget:method");
-                    if (requestMethod.Tags.Length != 0) shared.Add(requestMethod);
+                    if (requestMethod.Tags.Length != 0)
+                        shared.Add(requestMethod);
                 }
                 bool noRedirect = arguments.TryGetValue("max-redirect", out var redirects) &&
                     int.TryParse(redirects.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxRedirects) && maxRedirects == 0;
@@ -103,15 +126,17 @@ namespace PowerShell7Guard
                 for (int i = 0; i < targets.Count; i++)
                 {
                     var target = targets[i];
-                    var endpoint = Http(target.Text);
+                    var endpoint = NormalizeHttpEndpoint(target.Text);
                     var requestIssue = issue ?? (endpoint == null ? "destination" : null);
                     var parts = new List<Payload>();
                     AddRequestTarget(parts, target);
                     parts.AddRange(shared);
                     if (TrustLoopback && LoopbackUri(endpoint))
                     {
-                        if (proxy) requestIssue ??= "proxy-destination";
-                        if (!noRedirect && parts.Count != 0) requestIssue ??= "redirect-destination";
+                        if (proxy)
+                            requestIssue ??= "proxy-destination";
+                        if (!noRedirect && parts.Count != 0)
+                            requestIssue ??= "redirect-destination";
                     }
                     NativeSend("wget", endpoint, parts, requestIssue ?? (barrier && parts.Count != 0 ? "preceding-effects" : null), inspected, i + 1);
                 }
@@ -125,24 +150,35 @@ namespace PowerShell7Guard
             {
                 // Never fetch remote input lists. The list request itself has a known target,
                 // but that server is not necessarily the destination of subsequent requests.
-                if (Http(arg.Text) != null)
+                if (NormalizeHttpEndpoint(arg.Text) != null)
                 {
-                    if (targets.Count >= Limits.MaxDestinations) return "destination-limit";
+                    if (targets.Count >= Limits.MaxDestinations)
+                        return "destination-limit";
                     targets.Add(NativeText(arg, "wget-input-url"));
                     return "wget-remote-input-list";
                 }
                 if (call.Has("html") || call.Has("base") || arg.Text == null)
                     return "wget-input-list-format";
-                var source = arg.Text == "-" ? pipe : File(arg.Text, true, out _);
+                var source = arg.Text == "-" ? pipe : InspectFilePayload(arg.Text, true, out _);
                 string? issue = null;
                 foreach (var record in TransferLines(source, "wget-input-list"))
                 {
-                    if (record.Text == null) { issue ??= record.Issue; continue; }
+                    if (record.Text == null)
+                    {
+                        issue ??= record.Issue;
+                        continue;
+                    }
                     var raw = record.Text.Trim();
-                    if (raw.Length == 0) continue;
-                    if (targets.Count >= Limits.MaxDestinations) return "destination-limit";
-                    if (Http(raw) == null) { issue ??= "wget-input-list-url"; continue; }
-                    targets.Add(Text(raw, "wget-input-url", FileRecordMarks(record)));
+                    if (raw.Length == 0)
+                        continue;
+                    if (targets.Count >= Limits.MaxDestinations)
+                        return "destination-limit";
+                    if (NormalizeHttpEndpoint(raw) == null)
+                    {
+                        issue ??= "wget-input-list-url";
+                        continue;
+                    }
+                    targets.Add(CreateTextPayload(raw, "wget-input-url", FileRecordMarks(record)));
                 }
                 return issue;
             }

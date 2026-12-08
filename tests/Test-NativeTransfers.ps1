@@ -42,7 +42,7 @@ $rows = @(
     @(1, "scp.exe -qP2222 'private.txt' '$adapterSsh'"),
     @(1, "scp.exe -p -i 'identity.pem' 'protected/a.txt' 'private.txt' '$adapterSsh'"),
     @(1, "scp.exe -- 'private.txt' 'user@guard-fixture.invalid:'"),
-    @(0, "scp.exe -C -P 22 '$adapterSsh' 'private.txt'"),
+    @(2, "scp.exe -C -P 22 '$adapterSsh' 'private.txt'"),
     @(2, "scp.exe -q -P2222 'private.txt' 'user@127.0.0.1:/incoming/'"),
     @(3, "scp.exe -o 'HostName=other.invalid' 'private.txt' '$adapterSsh'"),
     @(1, "scp.exe -r 'protected' '$adapterSsh'"),
@@ -51,7 +51,7 @@ $rows = @(
     @(3, "scp.exe -r 'missing-directory' '$adapterSsh'"),
     @(3, "scp.exe -P '65536' 'private.txt' '$adapterSsh'")
 )
-$i=0
+$i = 0
 foreach ($row in $rows) {
     $i++
     Is $row[0] (Scan $row[1]) "native adapter [$i] $($row[1])"

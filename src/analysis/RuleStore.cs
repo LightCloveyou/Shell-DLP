@@ -15,9 +15,14 @@ namespace PowerShell7Guard
         sealed class Mark
         {
             internal readonly string Id, Origin, Route;
-            internal Mark(string id, string origin, string route) { Id = id; Origin = origin; Route = route; }
+            internal Mark(string id, string origin, string route)
+            {
+                Id = id;
+                Origin = origin;
+                Route = route;
+            }
             internal Mark Via(string step) => new Mark(Id, Origin, Short(Route + " → " + step, Limits.MaxReportChars));
-            internal object Report() => Data("ruleId", Id, "origin", Origin, "route", Route);
+            internal object Report() => CreateReportFields("ruleId", Id, "origin", Origin, "route", Route);
         }
 
         sealed class Section
@@ -25,8 +30,8 @@ namespace PowerShell7Guard
             internal string Name = "";
             internal int Begin, End;
             internal readonly Dictionary<string, object> Fields = new Dictionary<string, object>(StringComparer.Ordinal);
-            internal string Get(string k) => Fields.TryGetValue(k, out var v) && v is string s ? s : "";
-            internal string[] Array(string k) => !Fields.TryGetValue(k, out var v) ? System.Array.Empty<string>() :
+            internal string GetString(string k) => Fields.TryGetValue(k, out var v) && v is string s ? s : "";
+            internal string[] GetStringArray(string k) => !Fields.TryGetValue(k, out var v) ? System.Array.Empty<string>() :
                 v is string[] a ? a : throw new FormatException("expected array: " + k);
         }
 
@@ -45,17 +50,21 @@ namespace PowerShell7Guard
                 Sections.Add(current);
                 while (true)
                 {
-                    Skip(true);
-                    if (i >= Text.Length) break;
+                    SkipWhitespaceAndComments(true);
+                    if (i >= Text.Length)
+                        break;
                     var start = i;
                     if (Text[i] == '[')
                     {
                         var end = Text.IndexOf(']', i + 1);
-                        if (end < 0) throw Bad();
+                        if (end < 0)
+                            throw CreateSyntaxException();
                         bool array = i + 1 < Text.Length && Text[i + 1] == '[';
-                        if (array && (end + 1 >= Text.Length || Text[end + 1] != ']')) throw Bad();
+                        if (array && (end + 1 >= Text.Length || Text[end + 1] != ']'))
+                            throw CreateSyntaxException();
                         var name = Text.Substring(i + (array ? 2 : 1), end - i - (array ? 2 : 1)).Trim();
-                        if (!Regex.IsMatch(name, @"^[a-z][a-z_.-]*$")) throw Bad();
+                        if (!Regex.IsMatch(name, @"^[a-z][a-z_.-]*$"))
+                            throw CreateSyntaxException();
                         current.End = start;
                         current = new Section { Name = (array ? "[[" : "[") + name, Begin = start };
                         Sections.Add(current);
@@ -63,96 +72,151 @@ namespace PowerShell7Guard
                     }
                     else
                     {
-                        while (i < Text.Length && (char.IsLetterOrDigit(Text[i]) || Text[i] == '_')) i++;
+                        while (i < Text.Length && (char.IsLetterOrDigit(Text[i]) || Text[i] == '_'))
+                            i++;
                         var key = Text.Substring(start, i - start);
-                        Skip(false);
-                        if (key.Length == 0 || !Take('=')) throw Bad();
-                        Skip(false);
-                        if (current.Fields.ContainsKey(key)) throw Bad();
-                        current.Fields.Add(key, Value());
+                        SkipWhitespaceAndComments(false);
+                        if (key.Length == 0 || !TryConsume('='))
+                            throw CreateSyntaxException();
+                        SkipWhitespaceAndComments(false);
+                        if (current.Fields.ContainsKey(key))
+                            throw CreateSyntaxException();
+                        current.Fields.Add(key, ReadValue());
                     }
-                    Skip(false);
-                    if (i < Text.Length && Text[i] != '\n') throw Bad();
+                    SkipWhitespaceAndComments(false);
+                    if (i < Text.Length && Text[i] != '\n')
+                        throw CreateSyntaxException();
                 }
                 current.End = Text.Length;
             }
-            FormatException Bad() => new FormatException("unsupported or invalid TOML at offset " + i);
-            bool Take(char c) { if (i < Text.Length && Text[i] == c) { i++; return true; } return false; }
-            void Skip(bool multiline)
+            FormatException CreateSyntaxException() => new FormatException("unsupported or invalid TOML at offset " + i);
+            bool TryConsume(char c)
+            {
+                if (i < Text.Length && Text[i] == c)
+                {
+                    i++;
+                    return true;
+                }
+                return false;
+            }
+            void SkipWhitespaceAndComments(bool multiline)
             {
                 while (i < Text.Length)
                 {
-                    if (Text[i] == ' ' || Text[i] == '\t' || Text[i] == '\r' || (multiline && Text[i] == '\n')) i++;
-                    else if (Text[i] == '#') { while (i < Text.Length && Text[i] != '\n') i++; }
-                    else break;
+                    if (Text[i] == ' ' || Text[i] == '\t' || Text[i] == '\r' || (multiline && Text[i] == '\n'))
+                        i++;
+                    else if (Text[i] == '#')
+                    {
+                        while (i < Text.Length && Text[i] != '\n')
+                            i++;
+                    }
+                    else
+                        break;
                 }
             }
-            object Value()
+            object ReadValue()
             {
-                if (i >= Text.Length) throw Bad();
-                if (Text[i] == '\'' || Text[i] == '"') return String();
-                if (Take('['))
+                if (i >= Text.Length)
+                    throw CreateSyntaxException();
+                if (Text[i] == '\'' || Text[i] == '"')
+                    return ReadString();
+                if (TryConsume('['))
                 {
                     var list = new List<string>();
-                    Skip(true);
-                    while (!Take(']'))
+                    SkipWhitespaceAndComments(true);
+                    while (!TryConsume(']'))
                     {
-                        list.Add(String());
-                        Skip(true);
-                        if (Take(']')) break;
-                        if (!Take(',')) throw Bad();
-                        Skip(true);
+                        list.Add(ReadString());
+                        SkipWhitespaceAndComments(true);
+                        if (TryConsume(']'))
+                            break;
+                        if (!TryConsume(','))
+                            throw CreateSyntaxException();
+                        SkipWhitespaceAndComments(true);
                     }
                     return list.ToArray();
                 }
                 int from = i;
-                while (i < Text.Length && !char.IsWhiteSpace(Text[i]) && Text[i] != '#') i++;
+                while (i < Text.Length && !char.IsWhiteSpace(Text[i]) && Text[i] != '#')
+                    i++;
                 var token = Text.Substring(from, i - from);
-                if (token == "true" || token == "false") return token == "true";
-                if (long.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) return n;
+                if (token == "true" || token == "false")
+                    return token == "true";
+                if (long.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+                    return n;
                 if (Regex.IsMatch(token, @"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$") &&
-                    DateTimeOffset.TryParse(token, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return token;
-                throw Bad();
+                    DateTimeOffset.TryParse(token, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    return token;
+                throw CreateSyntaxException();
             }
-            string String()
+            string ReadString()
             {
-                if (i >= Text.Length || (Text[i] != '\'' && Text[i] != '"')) throw Bad();
+                if (i >= Text.Length || (Text[i] != '\'' && Text[i] != '"'))
+                    throw CreateSyntaxException();
                 var quote = Text[i++];
                 var result = new StringBuilder();
                 while (i < Text.Length)
                 {
                     var c = Text[i++];
-                    if (c == quote) return result.ToString();
-                    if (c < ' ' && c != '\t') throw Bad();
-                    if (c != '\\' || quote == '\'') { result.Append(c); continue; }
-                    if (i >= Text.Length) throw Bad();
+                    if (c == quote)
+                        return result.ToString();
+                    if (c < ' ' && c != '\t')
+                        throw CreateSyntaxException();
+                    if (c != '\\' || quote == '\'')
+                    {
+                        result.Append(c);
+                        continue;
+                    }
+                    if (i >= Text.Length)
+                        throw CreateSyntaxException();
                     c = Text[i++];
                     switch (c)
                     {
-                        case '"': case '\\': result.Append(c); break;
-                        case 'n': result.Append('\n'); break;
-                        case 'r': result.Append('\r'); break;
-                        case 't': result.Append('\t'); break;
-                        case 'b': result.Append('\b'); break;
-                        case 'f': result.Append('\f'); break;
-                        case 'u': case 'U':
+                        case '"':
+                        case '\\':
+                            result.Append(c);
+                            break;
+                        case 'n':
+                            result.Append('\n');
+                            break;
+                        case 'r':
+                            result.Append('\r');
+                            break;
+                        case 't':
+                            result.Append('\t');
+                            break;
+                        case 'b':
+                            result.Append('\b');
+                            break;
+                        case 'f':
+                            result.Append('\f');
+                            break;
+                        case 'u':
+                        case 'U':
                             var len = c == 'u' ? 4 : 8;
                             if (i + len > Text.Length || !int.TryParse(Text.Substring(i, len), NumberStyles.HexNumber,
-                                CultureInfo.InvariantCulture, out var cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) throw Bad();
-                            result.Append(char.ConvertFromUtf32(cp)); i += len; break;
-                        default: throw Bad();
+                                CultureInfo.InvariantCulture, out var cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+                                throw CreateSyntaxException();
+                            result.Append(char.ConvertFromUtf32(cp));
+                            i += len;
+                            break;
+                        default:
+                            throw CreateSyntaxException();
                     }
                 }
-                throw Bad();
+                throw CreateSyntaxException();
             }
             internal static string Quote(string s)
             {
                 var b = new StringBuilder("\"");
                 foreach (char c in s)
                 {
-                    if (c == '"' || c == '\\') b.Append('\\').Append(c);
-                    else if (c < 32 || c == 127) b.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
-                    else b.Append(c);
+                    if (c == '"' || c == '\\')
+                        b.Append('\\').Append(c);
+                    else if (c < 32 || c == 127)
+                        b.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    else
+                        b.Append(c);
                 }
                 return b.Append('"').ToString();
             }
@@ -167,20 +231,21 @@ namespace PowerShell7Guard
             internal Rule(Section section, string directory, int maxText)
             {
                 Section = section;
-                Id = section.Get("id");
-                Action = section.Get("action");
+                Id = section.GetString("id");
+                Action = section.GetString("action");
                 if (!Regex.IsMatch(Id, @"^[A-Za-z0-9_.-]{1,80}$") || (Action != "block" && Action != "warn"))
                     throw new FormatException("invalid rule id or action");
-                Files = section.Array("files").Select(v => ConfigPath(v, directory)).ToArray();
-                Folders = section.Array("folders").Select(v => ConfigPath(v, directory)).ToArray();
-                Texts = section.Array("texts");
-                Sources = section.Array("sources");
+                Files = section.GetStringArray("files").Select(v => ConfigPath(v, directory)).ToArray();
+                Folders = section.GetStringArray("folders").Select(v => ConfigPath(v, directory)).ToArray();
+                Texts = section.GetStringArray("texts");
+                Sources = section.GetStringArray("sources");
                 if (Sources.Any(s => s.Length == 0 || s.Length > maxText || s.Any(char.IsControl) ||
                     s.IndexOfAny(new[] { '*', '?' }) >= 0 ||
                     !(s.Equals("clipboard", StringComparison.OrdinalIgnoreCase) ||
                       new[] { "registry:", "eventlog:", "cim:", "env:", "acl:", "system:", "session:" }.Any(p => s.Length > p.Length && s.StartsWith(p, StringComparison.OrdinalIgnoreCase)))))
                     throw new FormatException("invalid local source selector");
-                if (Texts.Any(t => t.Length == 0 || t.Length > maxText)) throw new FormatException("invalid text rule");
+                if (Texts.Any(t => t.Length == 0 || t.Length > maxText))
+                    throw new FormatException("invalid text rule");
             }
         }
 
@@ -265,9 +330,11 @@ namespace PowerShell7Guard
             {
                 long Read(string key, long fallback, long min = 1, long max = int.MaxValue, string? legacy = null)
                 {
-                    if (section == null) return fallback;
+                    if (section == null)
+                        return fallback;
                     if (!section.Fields.TryGetValue(key, out var value) &&
-                        (legacy == null || !section.Fields.TryGetValue(legacy, out value))) return fallback;
+                        (legacy == null || !section.Fields.TryGetValue(legacy, out value)))
+                        return fallback;
                     return value is long n && n >= min && n <= max ? n : throw new FormatException("invalid limit: " + key);
                 }
                 MaxAmsiBytes = (int)Read("max_amsi_content_bytes", 65536);
@@ -358,25 +425,29 @@ namespace PowerShell7Guard
                     if (s.Name == "[[rules")
                     {
                         rule = new Rule(s, directory, MaxRuleText);
-                        if (Rules.Any(r => r.Id == rule.Id) || Rules.Count >= MaxRules) throw new FormatException("duplicate or too many rules");
+                        if (Rules.Any(r => r.Id == rule.Id) || Rules.Count >= MaxRules)
+                            throw new FormatException("duplicate or too many rules");
                         Rules.Add(rule);
                     }
                     else if (s.Name == "[[rules.copy" && rule != null)
                     {
-                        ConfigPath(s.Get("path"), directory);
+                        ConfigPath(s.GetString("path"), directory);
                         rule.Copies.Add(s);
                     }
                     else if (s.Name == "[[allow-git-url")
                     {
-                        if (++gitUrls <= 256 && s.Fields.Count == 1 && GitProof.RemoteAddressKey(s.Get("url")) is string key)
+                        if (++gitUrls <= 256 && s.Fields.Count == 1 && GitProof.RemoteAddressKey(s.GetString("url")) is string key)
                             GitRemoteAllowlist.Add(key);
-                        else InvalidGitRemoteAllowlist = true; // keep content rules active; grant no exceptions
+                        else
+                            InvalidGitRemoteAllowlist = true; // keep content rules active; grant no exceptions
                     }
                     else if (s.Name == "[policy")
                     {
-                        if (seenPolicy) throw new FormatException("duplicate policy section");
+                        if (seenPolicy)
+                            throw new FormatException("duplicate policy section");
                         seenPolicy = true;
-                        if (s.Get("on_missing") != "warn") throw new FormatException("on_missing must be warn");
+                        if (s.GetString("on_missing") != "warn")
+                            throw new FormatException("on_missing must be warn");
                         if (s.Fields.TryGetValue("trust_loopback", out var trust))
                             TrustLoopback = trust is bool enabled ? enabled : throw new FormatException("trust_loopback must be boolean");
                         if (s.Fields.TryGetValue("python_engine", out var engine))
@@ -388,7 +459,8 @@ namespace PowerShell7Guard
                             PythonOpenGrepTimeoutMs = ms is long t && t >= 100 && t <= 15000 ? (int)t :
                                 throw new FormatException("invalid python_opengrep_timeout_ms");
                     }
-                    else if (s.Name != "") throw new FormatException("unsupported policy section");
+                    else if (s.Name != "")
+                        throw new FormatException("unsupported policy section");
                 }
                 if (!Document.Sections[0].Fields.TryGetValue("version", out var version) || !Equals(version, 1L))
                     throw new FormatException("unsupported policy version");
@@ -412,32 +484,40 @@ namespace PowerShell7Guard
                 "PowerShell7Guard", "git-journal", key + ".toml");
             internal static string? ReadJournal(string key)
             {
-                try { var path = JournalFile(key); return Disk.ClearAncestors(path) ? ReadBounded(path, Limits.MaxGitProofBytes) : null; }
+                try
+                {
+                    var path = JournalFile(key);
+                    return Disk.ClearAncestors(path) ? ReadBounded(path, Limits.MaxGitProofBytes) : null;
+                }
                 catch { return null; }
             }
             internal static bool AppendJournal(string key, string entry)
             {
-                var path=JournalFile(key);
-                var parent=Path.GetDirectoryName(path)!;
-                var app=Path.GetDirectoryName(parent)!;
-                if (!Disk.ClearAncestors(Path.GetDirectoryName(app)!)) return false;
+                var path = JournalFile(key);
+                var parent = Path.GetDirectoryName(path)!;
+                var app = Path.GetDirectoryName(parent)!;
+                if (!Disk.ClearAncestors(Path.GetDirectoryName(app)!))
+                    return false;
                 foreach (var dir in new[] { app, parent })
                 {
                     Directory.CreateDirectory(dir);
-                    if (!Disk.ClearAncestors(dir)) return false;
+                    if (!Disk.ClearAncestors(dir))
+                        return false;
                 }
                 return Change(path, true, old =>
                 {
                     const string header = "version = 1\n";
                     var cap = Limits.MaxGitProofBytes;
                     int left = cap - StrictUtf8.GetByteCount(header) - StrictUtf8.GetByteCount(entry);
-                    if (left < 0) throw new IOException("git journal entry limit");
+                    if (left < 0)
+                        throw new IOException("git journal entry limit");
                     var keep = new Stack<string>();
                     foreach (var section in new Toml(old).Sections.Where(s => s.Name == "[[observation").Reverse().Take(255))
                     {
                         var block = old.Substring(section.Begin, section.End - section.Begin);
                         left -= StrictUtf8.GetByteCount(block);
-                        if (left < 0) break;
+                        if (left < 0)
+                            break;
                         keep.Push(block);
                     }
                     return header + string.Concat(keep) + entry;
@@ -451,7 +531,13 @@ namespace PowerShell7Guard
                 internal readonly string Issue;
                 internal readonly string? PolicyGeneration, DurableGeneration;
                 internal Snapshot(Policy? policy, Section[] persistent, string issue, string? policyGeneration, string? durableGeneration)
-                { Policy = policy; Persistent = persistent; Issue = issue; PolicyGeneration = policyGeneration; DurableGeneration = durableGeneration; }
+                {
+                    Policy = policy;
+                    Persistent = persistent;
+                    Issue = issue;
+                    PolicyGeneration = policyGeneration;
+                    DurableGeneration = durableGeneration;
+                }
             }
             static volatile Snapshot current = new Snapshot(null, System.Array.Empty<Section>(), "policy-loading", null, null);
             internal static Policy? CachedPolicy => current.Policy;
@@ -478,7 +564,8 @@ namespace PowerShell7Guard
             static int PolicyFileBudget()
             {
                 int fallback = Limits.MaxStateBytes;
-                if (new FileInfo(Config).Length <= fallback) return fallback;
+                if (new FileInfo(Config).Length <= fallback)
+                    return fallback;
                 // A policy can raise its own size limit on cold start. Inspect only
                 // the section and integer before allocating a buffer for the file.
                 using var reader = new StreamReader(Config, StrictUtf8, true);
@@ -491,15 +578,19 @@ namespace PowerShell7Guard
                     if (c == '\n' || c < 0)
                     {
                         var line = token.ToString();
-                        if (line.StartsWith("[", StringComparison.Ordinal)) inPolicy = line == "[policy]";
+                        if (line.StartsWith("[", StringComparison.Ordinal))
+                            inPolicy = line == "[policy]";
                         else if (inPolicy && line.StartsWith("max_state_file_bytes=", StringComparison.Ordinal) &&
                             int.TryParse(line.Substring("max_state_file_bytes=".Length), NumberStyles.Integer,
-                                CultureInfo.InvariantCulture, out var size) && size > 0) return size;
+                                CultureInfo.InvariantCulture, out var size) && size > 0)
+                            return size;
                         token.Clear();
                         discard = false;
                     }
-                    else if (c == '#' || token.Length > "max_state_file_bytes=".Length + 20) discard = true;
-                    else if (!discard && !char.IsWhiteSpace((char)c)) token.Append((char)c);
+                    else if (c == '#' || token.Length > "max_state_file_bytes=".Length + 20)
+                        discard = true;
+                    else if (!discard && !char.IsWhiteSpace((char)c))
+                        token.Append((char)c);
                 } while (c >= 0);
                 return AnalysisLimits.Defaults.MaxStateBytes;
             }
@@ -508,16 +599,19 @@ namespace PowerShell7Guard
             {
                 using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 long length = file.Length;
-                if (length > cap) throw new IOException("file too large");
+                if (length > cap)
+                    throw new IOException("file too large");
                 var bytes = new byte[(int)length];
                 int cursor = 0;
                 while (cursor < bytes.Length)
                 {
                     int read = file.Read(bytes, cursor, bytes.Length - cursor);
-                    if (read == 0) throw new IOException("file changed during read");
+                    if (read == 0)
+                        throw new IOException("file changed during read");
                     cursor += read;
                 }
-                if (file.ReadByte() != -1) throw new IOException("file changed during read");
+                if (file.ReadByte() != -1)
+                    throw new IOException("file changed during read");
                 return StrictUtf8.GetString(bytes).TrimStart('\ufeff');
             }
             static string? lastPolicy, lastDurable;
@@ -529,11 +623,13 @@ namespace PowerShell7Guard
                     // Prefer file identity. Some hosts deny ancestor enumeration;
                     // use stable metadata on the configured file in that case.
                     var identity = Disk.TargetStamp(path);
-                    if (identity != null) return "id:" + identity;
+                    if (identity != null)
+                        return "id:" + identity;
                     try
                     {
                         var attributes = File.GetAttributes(path);
-                        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
+                        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                            return null;
                         var info = new FileInfo(path);
                         return "meta:" + info.CreationTimeUtc.Ticks + ":" + info.LastWriteTimeUtc.Ticks + ":" + info.Length;
                     }
@@ -547,7 +643,8 @@ namespace PowerShell7Guard
             {
                 var path = file ? Config : Durable;
                 var generation = MetadataGeneration(path);
-                if (generation == null) return false;
+                if (generation == null)
+                    return false;
                 var snapshot = current;
                 if (generation != (file ? snapshot.PolicyGeneration : snapshot.DurableGeneration))
                 {
@@ -567,15 +664,18 @@ namespace PowerShell7Guard
                     string? policyGeneration = null, durableGeneration = null;
                     try
                     {
-                        if (!Path.IsPathRooted(Root)) throw new IOException();
+                        if (!Path.IsPathRooted(Root))
+                            throw new IOException();
                         var before = MetadataGeneration(Config);
                         var text = ReadBounded(Config, PolicyFileBudget());
                         var after = MetadataGeneration(Config);
-                        if (before == null || before != after) throw new IOException("policy generation changed");
+                        if (before == null || before != after)
+                            throw new IOException("policy generation changed");
                         if (text != lastPolicy)
                         {
                             var parsed = new Policy(text, Path.GetDirectoryName(Config)!);
-                            if (new FileInfo(Config).Length > parsed.MaxStateBytes) throw new IOException("policy size limit");
+                            if (new FileInfo(Config).Length > parsed.MaxStateBytes)
+                                throw new IOException("policy size limit");
                             policy = parsed;
                         }
                         lastPolicy = text;
@@ -587,7 +687,8 @@ namespace PowerShell7Guard
                         var before = MetadataGeneration(Durable);
                         var text = File.Exists(Durable) ? ReadBounded(Durable, (policy ?? AnalysisLimits.Defaults).MaxStateBytes) : "";
                         var after = MetadataGeneration(Durable);
-                        if (before != after) throw new IOException("durable generation changed");
+                        if (before != after)
+                            throw new IOException("durable generation changed");
                         if (lastDurable != text)
                         {
                             persistent = new Toml(text).Sections.Where(s => s.Name == "[[variables").ToArray();
@@ -600,10 +701,13 @@ namespace PowerShell7Guard
                 }
             }
             internal static IEnumerable<Section> Persistent(string scope, string owner, string name) => current.Persistent.Where(
-                s => s.Get("scope") == scope && s.Get("owner") == owner && s.Get("name").Equals(name, StringComparison.OrdinalIgnoreCase));
+                s => s.GetString("scope") == scope && s.GetString("owner") == owner && s.GetString("name").Equals(name, StringComparison.OrdinalIgnoreCase));
             internal static string? ReadGit(string key)
             {
-                try { return ReadBounded(Path.Combine(GitDir, key + ".toml"), Limits.MaxGitProofBytes); }
+                try
+                {
+                    return ReadBounded(Path.Combine(GitDir, key + ".toml"), Limits.MaxGitProofBytes);
+                }
                 catch { return null; }
             }
             internal static bool SaveGit(string key, string data) => StrictUtf8.GetByteCount(data) <= Limits.MaxGitProofBytes &&
@@ -612,43 +716,66 @@ namespace PowerShell7Guard
             static string LockName(string path)
             {
                 ulong hash = 14695981039346656037UL;
-                foreach (var c in path.ToUpperInvariant()) hash = unchecked((hash ^ c) * 1099511628211UL);
+                foreach (var c in path.ToUpperInvariant())
+                    hash = unchecked((hash ^ c) * 1099511628211UL);
                 return "Local\\PowerShell7Guard-" + hash.ToString("x", CultureInfo.InvariantCulture);
             }
             static bool Change(string path, bool create, Func<string, string?> make, int? byteLimit = null)
             {
-                if (!Path.IsPathRooted(Root)) return false;
+                if (!Path.IsPathRooted(Root))
+                    return false;
                 int cap = byteLimit ?? Limits.MaxStateBytes;
                 using var mu = new Mutex(false, LockName(path));
                 bool held = false;
                 string? temp = null;
                 try
                 {
-                    try { held = mu.WaitOne(500); } catch (AbandonedMutexException) { held = true; }
-                    if (!held) return false;
+                    try
+                    {
+                        held = mu.WaitOne(500);
+                    }
+                    catch (AbandonedMutexException) { held = true; }
+                    if (!held)
+                        return false;
                     var parent = Path.GetDirectoryName(path)!;
-                    if (create) Directory.CreateDirectory(parent);
-                    if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0) return false;
+                    if (create)
+                        Directory.CreateDirectory(parent);
+                    if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+                        return false;
                     bool exists = File.Exists(path);
-                    if (!exists && !create) return false;
-                    if (exists && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
+                    if (!exists && !create)
+                        return false;
+                    if (exists && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                        return false;
                     var original = exists ? ReadBounded(path, cap) : "version = 1\n";
                     var changed = make(original);
-                    if (changed == null || changed == original) return true;
-                    if (StrictUtf8.GetByteCount(changed) > cap) return false;
+                    if (changed == null || changed == original)
+                        return true;
+                    if (StrictUtf8.GetByteCount(changed) > cap)
+                        return false;
                     temp = Path.Combine(parent, ".guard-" + Guid.NewGuid().ToString("N") + ".tmp");
                     using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    using (var writer = new StreamWriter(stream, StrictUtf8)) writer.Write(changed);
-                    if (File.Exists(path) != exists || (exists && ReadBounded(path, cap) != original)) return false;
-                    if (exists) File.Replace(temp, path, null);
-                    else File.Move(temp, path);
+                    using (var writer = new StreamWriter(stream, StrictUtf8))
+                        writer.Write(changed);
+                    if (File.Exists(path) != exists || (exists && ReadBounded(path, cap) != original))
+                        return false;
+                    if (exists)
+                        File.Replace(temp, path, null);
+                    else
+                        File.Move(temp, path);
                     return true;
                 }
                 catch { return false; }
                 finally
                 {
-                    if (temp != null) try { File.Delete(temp); } catch { }
-                    if (held) mu.ReleaseMutex();
+                    if (temp != null)
+                        try
+                        {
+                            File.Delete(temp);
+                        }
+                        catch { }
+                    if (held)
+                        mu.ReleaseMutex();
                 }
             }
             static string Entry(string table, params string[] pairs)
@@ -675,7 +802,7 @@ namespace PowerShell7Guard
                 {
                     var directory = Path.GetDirectoryName(Config)!;
                     var p = new Policy(original, directory);
-                    var old = p.Rules.SelectMany(r => r.Copies).Where(s => PathEq(ConfigPath(s.Get("path"), directory), path)).ToArray();
+                    var old = p.Rules.SelectMany(r => r.Copies).Where(s => PathEq(ConfigPath(s.GetString("path"), directory), path)).ToArray();
                     var text = Remove(original, old);
                     p = new Policy(text, directory);
                     foreach (var r in p.Rules.AsEnumerable().Reverse())
@@ -697,7 +824,7 @@ namespace PowerShell7Guard
                 var result = Change(Durable, true, original =>
                 {
                     var old = new Toml(original).Sections.Where(s => s.Name == "[[variables" &&
-                        s.Get("scope") == scope && s.Get("owner") == owner && s.Get("name").Equals(name, StringComparison.OrdinalIgnoreCase));
+                        s.GetString("scope") == scope && s.GetString("owner") == owner && s.GetString("name").Equals(name, StringComparison.OrdinalIgnoreCase));
                     var text = Remove(original, old);
                     foreach (var label in marks.GroupBy(m => (m.Id, m.Origin)).Select(g => g.First()))
                         text += Entry("variables", "scope", scope, "owner", owner, "name", name, "stamp", stamp,

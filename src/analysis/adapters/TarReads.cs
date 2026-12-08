@@ -17,13 +17,17 @@ namespace PowerShell7Guard
                 {
                     ArchiveCheck((b[pos] & 64) == 0);
                     v = b[pos++] & 63;
-                    while (--len != 0) v = checked(v * 256 + b[pos++]);
+                    while (--len != 0)
+                        v = checked(v * 256 + b[pos++]);
                     return v;
                 }
                 int end = pos + len;
-                while (pos < end && b[pos] == 32) pos++;
-                while (pos < end && b[pos] is >= 48 and <= 55) v = checked(v * 8 + b[pos++] - 48);
-                while (pos < end) ArchiveCheck(b[pos++] is 0 or 32);
+                while (pos < end && b[pos] == 32)
+                    pos++;
+                while (pos < end && b[pos] is >= 48 and <= 55)
+                    v = checked(v * 8 + b[pos++] - 48);
+                while (pos < end)
+                    ArchiveCheck(b[pos++] is 0 or 32);
                 return v;
             }
             static string TarString(byte[] b, int p, int length)
@@ -33,7 +37,9 @@ namespace PowerShell7Guard
             }
             static bool ZeroBytes(byte[] data, int start, int end)
             {
-                for (int i = start; i < end; i++) if (data[i] != 0) return false;
+                for (int i = start; i < end; i++)
+                    if (data[i] != 0)
+                        return false;
                 return true;
             }
             void ReadPax(byte[] data, int offset, int size, Dictionary<string, string> fields, bool global)
@@ -41,9 +47,10 @@ namespace PowerShell7Guard
                 int stop = offset + size;
                 while (offset < stop)
                 {
-                    ArchiveCheck(fields.Count < Limits.MaxCollection && Budget());
+                    ArchiveCheck(fields.Count < Limits.MaxCollection && IsWithinTimeBudget());
                     int begin = offset, len = 0;
-                    while (offset < stop && data[offset] is >= 48 and <= 57) len = checked(len * 10 + data[offset++] - 48);
+                    while (offset < stop && data[offset] is >= 48 and <= 57)
+                        len = checked(len * 10 + data[offset++] - 48);
                     ArchiveCheck(offset > begin && offset < stop && data[offset++] == 32 && len <= stop - begin && len > offset - begin + 2);
                     int end = begin + len, eq = Array.IndexOf(data, (byte)'=', offset, end - offset - 1);
                     ArchiveCheck(eq > offset && data[end - 1] == 10);
@@ -64,7 +71,7 @@ namespace PowerShell7Guard
                 int blocks = 0;
                 for (int p = 0; p <= data.Length - 512;)
                 {
-                    ArchiveCheck(Budget() && ++blocks <= 4L * MaxPackedEntries + 2);
+                    ArchiveCheck(IsWithinTimeBudget() && ++blocks <= 4L * MaxPackedEntries + 2);
                     if (ZeroBytes(data, p, p + 512))
                     {
                         ArchiveCheck(local.Count == 0 && data.Length - p >= 1024 && ZeroBytes(data, p + 512, data.Length));
@@ -75,7 +82,8 @@ namespace PowerShell7Guard
                     for (int j = 0; j < 512; j++)
                     {
                         byte v = j >= 148 && j < 156 ? (byte)32 : data[p + j];
-                        sum += v; signedSum += unchecked((sbyte)v);
+                        sum += v;
+                        signedSum += unchecked((sbyte)v);
                     }
                     ArchiveCheck(headerCk == sum || headerCk == signedSum);
                     string magic = TarString(data, p + 257, 6);
@@ -84,7 +92,8 @@ namespace PowerShell7Guard
                     if (magic == "ustar")
                     {
                         var prefix = TarString(data, p + 345, 155);
-                        if (prefix.Length > 0) name = prefix + "/" + name;
+                        if (prefix.Length > 0)
+                            name = prefix + "/" + name;
                     }
                     char kind = (char)data[p + 156];
                     bool extra = kind is 'x' or 'g' or 'L' or 'K';
@@ -98,7 +107,8 @@ namespace PowerShell7Guard
                     ArchiveCheck(p <= data.Length);
                     if (extra)
                     {
-                        if (kind is 'x' or 'g') ReadPax(data, start, length, kind == 'g' ? global : local, kind == 'g');
+                        if (kind is 'x' or 'g')
+                            ReadPax(data, start, length, kind == 'g' ? global : local, kind == 'g');
                         else
                         {
                             ArchiveCheck(length > 0 && length <= 4L * Limits.MaxArchivePath + 1);
@@ -106,18 +116,29 @@ namespace PowerShell7Guard
                         }
                         continue;
                     }
-                    if (local.TryGetValue("path", out var longer)) name = longer;
+                    if (local.TryGetValue("path", out var longer))
+                        name = longer;
                     ArchiveCheck(list.Count < MaxPackedEntries && name.Length > 0 && name.Length <= Limits.MaxArchivePath && !name.Contains('\0'));
                     bool dir = kind == '5' || kind == '\0' && name.EndsWith("/", StringComparison.Ordinal);
                     bool regular = !dir && kind is ('0' or '\0' or '7');
                     ArchiveCheck(kind is ('0' or '\0' or '7' or '1' or '2' or '3' or '4' or '5' or '6'));
                     ArchiveCheck(regular || length == 0);
-                    list.Add(new ArchiveMember { Name = name, Size = length, Directory = dir, Special = !dir && !regular,
-                        Content = regular ? () => {
-                            ArchiveCheck(length <= MaxContent && length <= ExpansionRoom() && Budget());
+                    list.Add(new ArchiveMember
+                    {
+                        Name = name,
+                        Size = length,
+                        Directory = dir,
+                        Special = !dir && !regular,
+                        Content = regular ? () =>
+                        {
+                            ArchiveCheck(length <= MaxContent && length <= ExpansionRoom() && IsWithinTimeBudget());
                             expandedReadBytes += length;
-                            byte[] bytes = new byte[length]; Buffer.BlockCopy(data, start, bytes, 0, length); return bytes;
-                        } : null });
+                            byte[] bytes = new byte[length];
+                            Buffer.BlockCopy(data, start, bytes, 0, length);
+                            return bytes;
+                        }
+                        : null
+                    });
                     local.Clear();
                 }
                 throw new InvalidDataException("tar end records");

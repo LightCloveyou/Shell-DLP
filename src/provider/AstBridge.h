@@ -8,5 +8,5 @@ struct AstResult {
     std::string json;
 };
 unsigned AmsiContentLimit() noexcept;
-AstResult ParseAst(std::wstring_view text) noexcept;
-}
+AstResult AnalyzeScript(std::wstring_view text) noexcept;
+} // namespace guard

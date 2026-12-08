@@ -78,8 +78,10 @@ namespace PowerShell7Guard
                 "--tls-earlydata --tlsv1 --tlsv1.0 --tlsv1.1 --tlsv1.2 --tlsv1.3 --tr-encoding --trace-ids " +
                 "--trace-time --use-ascii --verbose --version --xattr -: -# -0 -1 -2 -3 -4 -6 -a -B -f -g -G -i -I " +
                 "-j -J -k -l -L -M -n -N -O -p -q -R -s -S -v -V -Z";
-                foreach (var value in valueOptions.Split(' ')) map[value] = true;
-                foreach (var flag in switches.Split(' ')) map[flag] = false;
+                foreach (var value in valueOptions.Split(' '))
+                    map[value] = true;
+                foreach (var flag in switches.Split(' '))
+                    map[flag] = false;
                 return map;
             }
             void Curl(object command, Payload? pipe)
@@ -89,14 +91,16 @@ namespace PowerShell7Guard
                 {
                     if (name == "next")
                     {
-                        if (group.Position.Count == 0) return group;
+                        if (group.Position.Count == 0)
+                            return group;
                         groups.Add(group);
                         return new NativeCall();
                     }
                     if (name == "config")
                     {
                         if (ReadCurlConfig(arg, out var options))
-                            foreach (var option in options) group = Option(group, option.Name, option.Arg);
+                            foreach (var option in options)
+                                group = Option(group, option.Name, option.Arg);
                         else
                         {
                             group.UncertainOperandOrder = true;
@@ -113,13 +117,18 @@ namespace PowerShell7Guard
                         if (arg.Text == null || arg.Text.StartsWith("@", StringComparison.Ordinal))
                             group.UncertainOperandOrder = true;
                     }
-                    else group.Options.Add((name, arg));
+                    else
+                        group.Options.Add((name, arg));
                     return group;
                 }
                 groups.Add(ReadNative(command, CurlOptions, longEquals: true, otherArity: CurlArity, handleOption: Option));
-                if (groups.Any(g => g.Has("informational"))) return;
+                if (groups.Any(g => g.Has("informational")))
+                    return;
                 if (groups.Any(g => g.Error == "missing-option-value"))
-                { Send("curl", null, Array.Empty<Payload>(), "missing-option-value"); return; }
+                {
+                    RecordOutboundTransferDecision("curl", null, Array.Empty<Payload>(), "missing-option-value");
+                    return;
+                }
                 bool parallel = groups.SelectMany(g => g.Options).LastOrDefault(o => o.Name is "parallel" or "serial").Name == "parallel";
                 int targetBase = 0;
                 foreach (var group in groups)
@@ -134,7 +143,8 @@ namespace PowerShell7Guard
                         pipe = UnknownValue("curl-shared-stdin", pipe);
                 }
                 foreach (var option in groups.SelectMany(g => g.Options).Where(o => o.Name == "global-output"))
-                    if (option.Arg.Text != "%") InvalidateOutputFile(NativeText(option.Arg, "curl-output"), dashMeansStdout: true);
+                    if (option.Arg.Text != "%")
+                        InvalidateOutputFile(NativeText(option.Arg, "curl-output"), dashMeansStdout: true);
             }
 
             void CurlTransfer(NativeCall call, Payload? pipe, int targetBase)
@@ -142,8 +152,11 @@ namespace PowerShell7Guard
                 string? issue = call.Error;
                 var targets = call.Position;
                 if (targets.Count == 0 && issue == null)
-                { Send("curl", null, Array.Empty<Payload>(), "destination"); return; }
-                string? Endpoint(NativeArgument arg) => arg.Text?.IndexOfAny(new[] { '{', '}' }) == -1 ? Http(arg.Text) : null;
+                {
+                    RecordOutboundTransferDecision("curl", null, Array.Empty<Payload>(), "destination");
+                    return;
+                }
+                string? Endpoint(NativeArgument arg) => arg.Text?.IndexOfAny(new[] { '{', '}' }) == -1 ? NormalizeHttpEndpoint(arg.Text) : null;
                 var uploads = call.Options.Where(o => o.Name == "upload").Select(o => o.Arg).ToArray();
                 // An empty -T occupies an upload slot but carries no file.
                 bool hasUploads = uploads.Any(arg => arg.Text != "");
@@ -154,8 +167,12 @@ namespace PowerShell7Guard
                 bool conflictingBody = ((form && data) || ((form || data) && hasUploads) ||
                     (call.Has("head") && (form || hasUploads || (data && !call.Has("get")))));
                 if (conflictingBody && issue == null && targets.Count == 1)
-                { Send("curl", Endpoint(targets[0]), Array.Empty<Payload>(), "option-conflict"); return; }
-                if (conflictingBody) issue ??= "option-conflict";
+                {
+                    RecordOutboundTransferDecision("curl", Endpoint(targets[0]), Array.Empty<Payload>(), "option-conflict");
+                    return;
+                }
+                if (conflictingBody)
+                    issue ??= "option-conflict";
 
                 List<Payload>? shared = null;
                 var inspected = targets.Count > 1 ? new Dictionary<Payload, Payload>() : null;
@@ -182,15 +199,19 @@ namespace PowerShell7Guard
                     AddRequestTarget(parts, NativeText(target, "curl-url"));
                     if (TrustLoopback && LoopbackUri(endpoint))
                     {
-                        if (redirectSetting == "location") requestIssue ??= "redirect-destination";
-                        if (proxy) requestIssue ??= "proxy-destination";
+                        if (redirectSetting == "location")
+                            requestIssue ??= "redirect-destination";
+                        if (proxy)
+                            requestIssue ??= "proxy-destination";
                         if (!barrier && requestIssue == null)
                         {
-                            if (parts.Count != 0 || hasSharedInput || (!unboundUploads && hasUpload)) SkipLoopback("curl", endpoint, ordinal);
+                            if (parts.Count != 0 || hasSharedInput || (!unboundUploads && hasUpload))
+                                SkipLoopback("curl", endpoint, ordinal);
                             continue;
                         }
                     }
-                    if (!unboundUploads && hasUpload) parts.Add(Upload(uploads[i]));
+                    if (!unboundUploads && hasUpload)
+                        parts.Add(Upload(uploads[i]));
                     parts.AddRange(shared ??= CurlSharedParts(call, pipe));
                     NativeSend("curl", endpoint, parts, requestIssue ?? (barrier ? "preceding-effects" : null), inspected, ordinal);
                 }
@@ -199,12 +220,13 @@ namespace PowerShell7Guard
                     var parts = new List<Payload>();
                     var pending = unboundUploads || targets.Count == 0 ? uploads : uploads.Skip(count).Take(targets.Count - count);
                     parts.AddRange(pending.Where(arg => arg.Text != "").Select(Upload));
-                    if (targets.Count == 0 || targets.Count > count) parts.AddRange(shared ??= CurlSharedParts(call, pipe));
+                    if (targets.Count == 0 || targets.Count > count)
+                        parts.AddRange(shared ??= CurlSharedParts(call, pipe));
                     NativeSend("curl", null, parts, issue ?? (targets.Count > count ? "destination-limit" :
                         unboundUploads ? "curl-upload-binding" : "destination"), inspected);
                 }
                 if (!unboundUploads && targets.Count != 0 && uploads.Length > targets.Count)
-                    Send("curl", null, Array.Empty<Payload>(), "curl-upload-without-url");
+                    RecordOutboundTransferDecision("curl", null, Array.Empty<Payload>(), "curl-upload-without-url");
                 foreach (var (option, arg) in call.Options)
                     if (option is "output" or "dump-header")
                         InvalidateOutputFile(NativeText(arg, "curl-output"), dashMeansStdout: true);
@@ -223,7 +245,8 @@ namespace PowerShell7Guard
                 foreach (var option in call.Options)
                 {
                     var arg = option.Arg;
-                    if (effective.TryGetValue(option.Name, out var last) && !ReferenceEquals(arg, last)) continue;
+                    if (effective.TryGetValue(option.Name, out var last) && !ReferenceEquals(arg, last))
+                        continue;
                     var raw = arg.Text;
                     switch (option.Name)
                     {
@@ -239,7 +262,8 @@ namespace PowerShell7Guard
                         case "form-string":
                         case "user-agent":
                         case "referer":
-                            parts.Add(NativeText(arg, "curl:" + option.Name)); break;
+                            parts.Add(NativeText(arg, "curl:" + option.Name));
+                            break;
                         case "urlencode":
                         case "url-query":
                             int at = raw?.IndexOf('@') ?? -1, eq = raw?.IndexOf('=') ?? -1;
@@ -254,7 +278,8 @@ namespace PowerShell7Guard
                                 parts.Add(NativeFile(raw.Substring(1), "curl:" + option.Name + "-file", pipe, stdin: true));
                             else if (raw != null && (raw.IndexOf(':') > 0 || raw.EndsWith(";", StringComparison.Ordinal)))
                                 parts.Add(NativeText(arg, "curl:" + option.Name));
-                            else parts.Add(raw == null ? NativeText(arg, "curl:" + option.Name) : Missing("curl-" + option.Name + "-value"));
+                            else
+                                parts.Add(raw == null ? NativeText(arg, "curl:" + option.Name) : Missing("curl-" + option.Name + "-value"));
                             break;
                         case "cookie":
                             parts.Add(raw != null && !raw.Contains("=")
@@ -264,9 +289,11 @@ namespace PowerShell7Guard
                             parts.Add(CurlForm(arg, pipe));
                             break;
                         case "request":
-                            if (arg != lastRequest) break;
+                            if (arg != lastRequest)
+                                break;
                             var method = NativeText(arg, "curl:request");
-                            if (method.Tags.Length != 0) parts.Add(method);
+                            if (method.Tags.Length != 0)
+                                parts.Add(method);
                             break;
                     }
                 }
@@ -276,56 +303,72 @@ namespace PowerShell7Guard
             bool ReadCurlConfig(NativeArgument source, out List<(string Name, NativeArgument Arg)> options)
             {
                 options = new List<(string Name, NativeArgument Arg)>();
-                if (barrier || source.Text == "-" || !Budget()) return false;
+                if (barrier || source.Text == "-" || !IsWithinTimeBudget())
+                    return false;
                 var path = Disk.Bind(source.Text, cwd);
-                if (path == null || plannedFiles.Contains(path) || PendingFiles.ContainsKey(path)) return false;
-                var config = File(path, true, out var file);
-                if (file?.Text == null || file.Bytes == null) return false;
+                if (path == null || plannedFiles.Contains(path) || PendingFiles.ContainsKey(path))
+                    return false;
+                var config = InspectFilePayload(path, true, out var file);
+                if (file?.Text == null || file.Bytes == null)
+                    return false;
                 int count = 0;
                 using var lines = new System.IO.StringReader(file.Text);
                 string? line;
                 while ((line = lines.ReadLine()) != null)
                 {
-                    if (++count > Limits.MaxLines || !Budget()) return false;
+                    if (++count > Limits.MaxLines || !IsWithinTimeBudget())
+                        return false;
                     line = line.TrimStart();
-                    if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                    if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal))
+                        continue;
                     int pos = 0;
-                    while (pos < line.Length && !char.IsWhiteSpace(line[pos]) && line[pos] is not (':' or '=')) pos++;
-                    if (pos == 0) return false;
+                    while (pos < line.Length && !char.IsWhiteSpace(line[pos]) && line[pos] is not (':' or '='))
+                        pos++;
+                    if (pos == 0)
+                        return false;
                     var key = line.Substring(0, pos);
                     var rest = line.Substring(pos);
                     bool explicitDash = key[0] == '-';
-                    if (!explicitDash) key = "--" + key;
-                    if (!CurlOptions.TryGetValue(key, out var option) || option.Name == "config") return false;
+                    if (!explicitDash)
+                        key = "--" + key;
+                    if (!CurlOptions.TryGetValue(key, out var option) || option.Name == "config")
+                        return false;
                     rest = rest.TrimStart();
                     if (rest.Length > 0 && rest[0] is ':' or '=')
                     {
-                        if (explicitDash) return false;
+                        if (explicitDash)
+                            return false;
                         rest = rest.Substring(1).TrimStart();
                     }
                     if (option.TakesValue)
                     {
-                        if (!ReadCurlConfigValue(rest, out var value)) return false;
-                        options.Add((option.Name, new NativeArgument(value, Text(value, "curl:config-value", FileRecordMarks(config)))));
+                        if (!ReadCurlConfigValue(rest, out var value))
+                            return false;
+                        options.Add((option.Name, new NativeArgument(value, CreateTextPayload(value, "curl:config-value", FileRecordMarks(config)))));
                     }
                     else
                     {
-                        if (rest.Length != 0) return false;
+                        if (rest.Length != 0)
+                            return false;
                         options.Add((option.Name, new NativeArgument(null, null)));
                     }
-                    if (options.Count > Limits.MaxArguments) return false;
+                    if (options.Count > Limits.MaxArguments)
+                        return false;
                 }
                 return true;
             }
             static bool ReadCurlConfigValue(string rest, out string value)
             {
                 value = "";
-                if (rest.Length == 0) return false;
+                if (rest.Length == 0)
+                    return false;
                 if (rest[0] != '"')
                 {
                     int end = 0;
-                    while (end < rest.Length && !char.IsWhiteSpace(rest[end])) end++;
-                    if (end == 0 || rest.Substring(end).Trim().Length != 0) return false;
+                    while (end < rest.Length && !char.IsWhiteSpace(rest[end]))
+                        end++;
+                    if (end == 0 || rest.Substring(end).Trim().Length != 0)
+                        return false;
                     value = rest.Substring(0, end);
                     return true;
                 }
@@ -335,14 +378,23 @@ namespace PowerShell7Guard
                     char c = rest[i];
                     if (c == '"')
                     {
-                        if (rest.Substring(i + 1).Trim().Length != 0) return false;
+                        if (rest.Substring(i + 1).Trim().Length != 0)
+                            return false;
                         value = b.ToString();
                         return true;
                     }
                     if (c == '\\')
                     {
-                        if (++i >= rest.Length) return false;
-                        c = rest[i] switch { 't' => '\t', 'n' => '\n', 'r' => '\r', 'v' => '\v', _ => rest[i] };
+                        if (++i >= rest.Length)
+                            return false;
+                        c = rest[i] switch
+                        {
+                            't' => '\t',
+                            'n' => '\n',
+                            'r' => '\r',
+                            'v' => '\v',
+                            _ => rest[i]
+                        };
                     }
                     b.Append(c);
                 }
@@ -353,41 +405,48 @@ namespace PowerShell7Guard
             {
                 var raw = arg.Text;
                 int eq = raw?.IndexOf('=') ?? -1;
-                if (raw == null) return NativeText(arg, "curl-form-value");
-                if (eq <= 0) return Missing("curl-form-value");
+                if (raw == null)
+                    return NativeText(arg, "curl-form-value");
+                if (eq <= 0)
+                    return Missing("curl-form-value");
                 var value = raw.Substring(eq + 1);
                 // Multipart extensions can introduce extra file inputs; distinguish simple fields first.
-                if (value.IndexOfAny(new[] { '"', '\r', '\n' }) >= 0) return Missing("curl-form-components");
+                if (value.IndexOfAny(new[] { '"', '\r', '\n' }) >= 0)
+                    return Missing("curl-form-components");
                 if (value.StartsWith("@", StringComparison.Ordinal) && value.Contains(","))
                 {
                     // The simple comma-separated file list; do not guess at per-part attributes.
-                    if (value.Contains(";")) return Missing("curl-form-components");
+                    if (value.Contains(";"))
+                        return Missing("curl-form-components");
                     var paths = value.Substring(1).Split(new[] { ',' }, ProbeCount(Limits.MaxFormParts));
                     if (paths.Length > Limits.MaxFormParts || paths.Any(p => p.Length == 0))
                         return Missing("curl-form-components");
-                    return AggregateFileEvidence(new[] { Text(raw.Substring(0, eq), "curl:form-field") }.Concat(
+                    return AggregateFileEvidence(new[] { CreateTextPayload(raw.Substring(0, eq), "curl:form-field") }.Concat(
                         paths.SelectMany(path => new[] { NativeFile(path, "curl:form-file", pipe, stdin: true),
-                            Text(System.IO.Path.GetFileName(path), "curl:form-filename") })), "curl:form-files");
+                            CreateTextPayload(System.IO.Path.GetFileName(path), "curl:form-filename") })), "curl:form-files");
                 }
                 var fields = value.Split(';');
-                if (fields.Length > Limits.MaxFormParts) return Missing("curl-form-components");
+                if (fields.Length > Limits.MaxFormParts)
+                    return Missing("curl-form-components");
                 foreach (var attribute in fields.Skip(1))
                 {
                     var i = attribute.IndexOf('=');
-                    if (i <= 0 || i == attribute.Length - 1) return Missing("curl-form-components");
+                    if (i <= 0 || i == attribute.Length - 1)
+                        return Missing("curl-form-components");
                     var name = attribute.Substring(0, i);
-                    if (name is not ("type" or "filename" or "encoder")) return Missing("curl-form-components");
+                    if (name is not ("type" or "filename" or "encoder"))
+                        return Missing("curl-form-components");
                 }
                 if (!fields[0].StartsWith("@", StringComparison.Ordinal) && !fields[0].StartsWith("<", StringComparison.Ordinal))
                     return NativeText(arg, "curl:form-text");
                 var path = fields[0].Substring(1);
-                var parts = new List<Payload> { Text(raw.Substring(0, eq), "curl:form-field"),
+                var parts = new List<Payload> { CreateTextPayload(raw.Substring(0, eq), "curl:form-field"),
                     NativeFile(path, "curl:form-file", pipe, stdin: true) };
                 var filename = fields.Skip(1).LastOrDefault(f => f.StartsWith("filename=", StringComparison.Ordinal));
                 if (filename != null || fields[0][0] == '@')
-                    parts.Add(Text(filename?.Substring(9) ?? System.IO.Path.GetFileName(path), "curl:form-filename"));
+                    parts.Add(CreateTextPayload(filename?.Substring(9) ?? System.IO.Path.GetFileName(path), "curl:form-filename"));
                 foreach (var attr in fields.Skip(1).Where(f => f.StartsWith("type=", StringComparison.Ordinal)))
-                    parts.Add(Text(attr.Substring(5), "curl:form-content-type"));
+                    parts.Add(CreateTextPayload(attr.Substring(5), "curl:form-content-type"));
                 return AggregateFileEvidence(parts, "curl:form");
             }
         }

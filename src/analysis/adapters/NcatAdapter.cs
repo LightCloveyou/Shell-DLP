@@ -21,17 +21,27 @@ namespace PowerShell7Guard
             void Ncat(object command, Payload? pipe)
             {
                 var call = ReadNative(command, NcatOptions, longEquals: true);
-                if (call.Has("no-stdin") || call.Has("exec") || call.Has("shell-exec")) return;
-                if (call.Error == "missing-option-value") { Send("ncat", null, Array.Empty<Payload>(), "ncat-" + call.Error); return; }
+                if (call.Has("no-stdin") || call.Has("exec") || call.Has("shell-exec"))
+                    return;
+                if (call.Error == "missing-option-value")
+                {
+                    RecordOutboundTransferDecision("ncat", null, Array.Empty<Payload>(), "ncat-" + call.Error);
+                    return;
+                }
                 bool listen = call.Has("listen");
                 var sourcePort = call.Options.LastOrDefault(o => o.Name == "source-port").Arg?.Text;
                 if ((sourcePort != null && !ushort.TryParse(sourcePort, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)) ||
                     (listen && (call.Has("source-address") || (sourcePort != null && call.Position.Count == 2))))
-                { Send("ncat", null, Array.Empty<Payload>(), "ncat-source-binding"); return; }
+                {
+                    RecordOutboundTransferDecision("ncat", null, Array.Empty<Payload>(), "ncat-source-binding");
+                    return;
+                }
                 var host = call.Position.Count is 1 or 2 ? call.Position[0].Text : null;
                 var port = call.Position.Count == 2 ? call.Position[1].Text : "31337";
-                if (listen && sourcePort != null) port = sourcePort;
-                if (listen && call.Position.Count == 0) host = "0.0.0.0";
+                if (listen && sourcePort != null)
+                    port = sourcePort;
+                if (listen && call.Position.Count == 0)
+                    host = "0.0.0.0";
                 if (listen && sourcePort == null && call.Position.Count == 1 && host is { Length: > 0 and <= 5 } &&
                     host.All(c => c >= '0' && c <= '9'))
                 {
@@ -51,8 +61,10 @@ namespace PowerShell7Guard
                 }
                 if (!call.Has("receive") && !call.Has("zero-io"))
                 {
-                    if (pipe == null && !listen) Send("ncat", endpoint, Array.Empty<Payload>(), "ncat-stdin");
-                    else if (pipe != null) NativeSend("ncat", endpoint, new List<Payload> { NativeWireRecords(pipe) }, call.Error);
+                    if (pipe == null && !listen)
+                        RecordOutboundTransferDecision("ncat", endpoint, Array.Empty<Payload>(), "ncat-stdin");
+                    else if (pipe != null)
+                        NativeSend("ncat", endpoint, new List<Payload> { NativeWireRecords(pipe) }, call.Error);
                 }
                 foreach (var option in new[] { "output", "hex-dump" })
                     if (call.Options.LastOrDefault(o => o.Name == option).Arg is { } output)

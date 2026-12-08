@@ -78,7 +78,7 @@ function Test-GuardDeploymentPath {
     if (-not $Path) { return $false }
     $name = [IO.Path]::GetFileName($Path)
     return $name -match '^PowerShell7Guard(?:-[0-9A-F]{32})?\.dll$' -and
-        $Path -ieq (Join-Path $Context.Directory $name)
+    $Path -ieq (Join-Path $Context.Directory $name)
 }
 
 function Get-GuardDeploymentFiles {
@@ -141,7 +141,7 @@ function Get-GuardRegistration {
         if (-not $amsi -or $server.GetValue('ThreadingModel') -ne 'Both') { return 'Partial' }
         'Registered'
     } finally {
-        foreach ($key in $amsi,$server,$com,$root) { if ($key) { $key.Dispose() } }
+        foreach ($key in $amsi, $server, $com, $root) { if ($key) { $key.Dispose() } }
     }
 }
 

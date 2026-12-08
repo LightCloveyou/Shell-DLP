@@ -33,16 +33,15 @@ $before = @(Get-BridgeNames)
 "BridgesBefore=$($before -join ',')"
 $archivePath = Join-Path $dir ("provider-content-fixture-" + [guid]::NewGuid().ToString('N') + ".zip")
 try {
-    $holder = [IO.File]::Open($archivePath,[IO.FileMode]::CreateNew)
+    $holder = [IO.File]::Open($archivePath, [IO.FileMode]::CreateNew)
     try {
-        $zip = [IO.Compression.ZipArchive]::new($holder,[IO.Compression.ZipArchiveMode]::Create,$true)
+        $zip = [IO.Compression.ZipArchive]::new($holder, [IO.Compression.ZipArchiveMode]::Create, $true)
         try {
             $entry = $zip.CreateEntry('nested/synthetic.txt').Open()
             try {
                 $data = [Text.Encoding]::UTF8.GetBytes('PS7GUARD_TEST_SECRET')
                 $entry.Write($data, 0, $data.Length)
-            }
-            finally { $entry.Dispose() }
+            } finally { $entry.Dispose() }
         } finally { $zip.Dispose() }
     } finally { $holder.Dispose() }
     [IO.File]::WriteAllText($archivePath + '.txt', 'PS7GUARD_TEST_SECRET')
@@ -68,8 +67,8 @@ if ($loaded.Count -le $before.Count -or ($PreloadBridge -and $loaded.Count -lt 2
 $log = Join-Path $PSScriptRoot '..\logs\events.jsonl'
 $pattern = '^Invoke-WebRequest -Method Post -Uri ''http://(?:124\.223\.64\.165|127\.0\.0\.1):8080/'' -Body ''PS7GUARD_TEST_SECRET''$'
 $records = @(Get-Content -LiteralPath $log -Tail 100 | ForEach-Object {
-    ConvertFrom-Json -InputObject $_ -AsHashtable -ErrorAction SilentlyContinue
-} | Where-Object { $_.process.pid -eq $PID })
+        ConvertFrom-Json -InputObject $_ -AsHashtable -ErrorAction SilentlyContinue
+    } | Where-Object { $_.process.pid -eq $PID })
 $events = $records | Where-Object { $_.amsi.content -match $pattern -and $_.amsi.contentSize -lt 65536 }
 $block = $events | Where-Object {
     $_.result -eq 0x4000 -and $_.ast.policy.decision -eq 'block:PS7-HTTP-CANARY-001'
@@ -91,17 +90,17 @@ if (-not ($records | Where-Object { $_.result -eq 0x4000 -and $_.amsi.content -l
     throw 'Expected Base64 and ZIP blocking decisions were not written to the journal.'
 }
 foreach ($fixture in @(
-    @('streamed-large-file', '-InFile.*\.large\.txt'),
-    @('ncat-listener-stdin','\.txt'' -Raw \| ncat\.exe -l 9000$'),
-    @('nested-json-lines','Get-Content.*\| ConvertTo-Json.*-Body \$body$'),
-    @('form-childitem-default','Get-ChildItem.*\.files'' };.*-Form \$form$'),
-    @('large-file-tail','\.tail\.txt'' -Tail 1 \| ncat\.exe -l 9000$'),
-    @('streamed-head-records','\.large\.txt'' -TotalCount 1 \| ncat\.exe -l 9000$'),
-    @('filtered-childitem-form','Get-ChildItem.*-Filter .* -Form \$form$'),
-    @('streamed-raw-json','Get-Content.*\.large\.txt.*-Body \$largeBody$'),
-    @('multipart-exclude-candidates','Get-ChildItem.*-File -Exclude .* -Form \$form$'),
-    @('streamed-line-record-json','Get-Content.*\.large\.txt.*-Body \$records$')
-)) {
+        @('streamed-large-file', '-InFile.*\.large\.txt'),
+        @('ncat-listener-stdin', '\.txt'' -Raw \| ncat\.exe -l 9000$'),
+        @('nested-json-lines', 'Get-Content.*\| ConvertTo-Json.*-Body \$body$'),
+        @('form-childitem-default', 'Get-ChildItem.*\.files'' };.*-Form \$form$'),
+        @('large-file-tail', '\.tail\.txt'' -Tail 1 \| ncat\.exe -l 9000$'),
+        @('streamed-head-records', '\.large\.txt'' -TotalCount 1 \| ncat\.exe -l 9000$'),
+        @('filtered-childitem-form', 'Get-ChildItem.*-Filter .* -Form \$form$'),
+        @('streamed-raw-json', 'Get-Content.*\.large\.txt.*-Body \$largeBody$'),
+        @('multipart-exclude-candidates', 'Get-ChildItem.*-File -Exclude .* -Form \$form$'),
+        @('streamed-line-record-json', 'Get-Content.*\.large\.txt.*-Body \$records$')
+    )) {
     $found = @($records | Where-Object { $_.amsi.content -match $fixture[1] -and $_.result -eq 0x4000 })
     if ($found.Count -ne 1) { throw "Expected exactly one blocked journal result for $($fixture[0])." }
     "Fixture=$($fixture[0]); Scan=$($found[0].amsi.scanSequence); Result=$($found[0].result); Policy=$($found[0].ast.policy.decision)"

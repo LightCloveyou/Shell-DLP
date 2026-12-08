@@ -1,0 +1,2 @@
+#pragma once
+#define GUARD_TARGET_PATH LR"(@GUARD_TARGET_PATH@)"

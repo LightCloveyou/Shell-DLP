@@ -1,5 +1,5 @@
-param([string]$Bridge,[string]$Directory)
-$ErrorActionPreference='Stop'
+param([string]$Bridge, [string]$Directory)
+$ErrorActionPreference = 'Stop'
 if ((Get-Location).Path -ne $Directory) { Set-Location -LiteralPath $Directory }
 Add-Type -TypeDefinition @"
 using System;
@@ -37,7 +37,7 @@ public static class PeerScan {
 }
 "@
 [PeerScan]::Load($Bridge)
-while ($null -ne ($line=[Console]::ReadLine())) {
-    $decision=if($line -eq ":persistent-fixture"){[PeerScan]::PersistentCount()}else{[PeerScan]::Scan($line)}
+while ($null -ne ($line = [Console]::ReadLine())) {
+    $decision = if ($line -eq ":persistent-fixture") { [PeerScan]::PersistentCount() }else { [PeerScan]::Scan($line) }
     [Console]::WriteLine($decision)
 }

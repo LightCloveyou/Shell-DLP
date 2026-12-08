@@ -20,8 +20,7 @@ struct CaptureExtras {
     DWORD known = 0, values = 0;
 };
 ProcessContext SnapshotContext() noexcept;
-void QueueCapture(ProcessContext&&, ULONGLONG sequence, ULONGLONG session, ULONGLONG size,
-                  DWORD flags, DWORD result, const char* reason, std::wstring_view app,
-                  std::wstring_view source, std::wstring_view content, std::string&& ast,
-                  CaptureExtras extras) noexcept;
-}
+void QueueCapture(ProcessContext&&, ULONGLONG sequence, ULONGLONG session, ULONGLONG size, DWORD flags, DWORD result,
+                  const char* reason, std::wstring_view app, std::wstring_view source, std::wstring_view content,
+                  std::string&& ast, CaptureExtras extras) noexcept;
+} // namespace guard

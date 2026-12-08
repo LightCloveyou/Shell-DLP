@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][uri]$Target, [switch]$Live,
     [string]$Journal = (Join-Path $PSScriptRoot '..\logs\events.jsonl'))
 $ErrorActionPreference = 'Stop'
-if (-not $Target.IsAbsoluteUri -or $Target.Scheme -notin 'http','https' -or $Target.IsLoopback -or $Target.UserInfo) {
+if (-not $Target.IsAbsoluteUri -or $Target.Scheme -notin 'http', 'https' -or $Target.IsLoopback -or $Target.UserInfo) {
     throw 'Specify the HTTP(S) address of your external test server.'
 }
 . (Join-Path $PSScriptRoot 'Registration.ps1')

@@ -28,12 +28,12 @@ $rows = @(
     @(2, ('$guardRegText="fixture-sensitive-xyz"; Invoke-RestMethod -Uri "{0}" -Method Post -Body ($guardRegText.Replace("fixture-sensitive-xyz","ordinary"))' -f $regUri)),
     @(3, ('$guardRegText="fixture-sensitive-xyz"; Write-Verbose test; Invoke-RestMethod -Uri "{0}" -Method Post -Body $guardRegText' -f $regUri))
 )
-$idx=0
-foreach($entry in $rows) {
+$idx = 0
+foreach ($entry in $rows) {
     $idx++
-    $report=Scan $entry[1]
+    $report = Scan $entry[1]
     Is $entry[0] $report "security TODO regression $idx"
-    if($idx -ge 5 -and $idx -le 8 -and $report.report.policy.evidence[0].endpoint.Contains('?')) { throw 'Query appeared in structured endpoint' }
+    if ($idx -ge 5 -and $idx -le 8 -and $report.report.policy.evidence[0].endpoint.Contains('?')) { throw 'Query appeared in structured endpoint' }
 }
 Is 0 (Scan '$guardRuntimeTable=@{Uri="https://regression.invalid/";Method="Post";Body="fixture-sensitive-xyz"}' -ExecuteLocal) 'runtime table setup'
 Is 1 (Scan 'Invoke-RestMethod @guardRuntimeTable') 'runtime splat'

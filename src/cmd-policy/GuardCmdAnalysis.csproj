@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>PowerShell7Guard.Ast</AssemblyName>
+    <Nullable>enable</Nullable>
+    <LangVersion>9.0</LangVersion>
+    <Deterministic>true</Deterministic>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);GUARD_CMD_NATIVE</DefineConstants>
+  </PropertyGroup>
+  <!-- Link the independently compiled policy source to preserve the embedded single-DLL ABI. -->
+  <ItemGroup>
+    <Compile Include="../outbound-policy/*.cs" Link="outbound-policy/%(Filename)%(Extension)" />
+    <Compile Include="../analysis/**/*.cs" Exclude="../analysis/obj/**/*.cs;../analysis/bin/**/*.cs" />
+    <AssemblyMetadata Include="GuardPolicyRoot" Value="$(GuardPolicyRoot)" />
+  </ItemGroup>
+</Project>

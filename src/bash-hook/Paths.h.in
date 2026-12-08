@@ -1,0 +1,4 @@
+#pragma once
+#define GUARD_POLICY_PATH LR"(@GUARD_ROOT@/config/sensitive.toml)"
+#define GUARD_BASH_SHA256 "acf4ecb52e601f7b4a37db51b07650b5d0315eafd010590e98079fa026da4b7b"
+#define GUARD_MSYS_SHA256 "@GUARD_MSYS_SHA256@"

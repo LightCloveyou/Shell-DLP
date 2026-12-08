@@ -1,3 +1,5 @@
+using PowerShell7Guard.OutboundPolicy;
+using PowerShell7Guard.Reporting;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -20,16 +22,20 @@ namespace PowerShell7Guard
         static bool LoopbackHost(string host)
         {
             if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-                host.Equals("localhost.", StringComparison.OrdinalIgnoreCase)) return true;
-            if (!IPAddress.TryParse(host.Trim('[', ']'), out var address)) return false;
+                host.Equals("localhost.", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!IPAddress.TryParse(host.Trim('[', ']'), out var address))
+                return false;
             return IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
         }
         static bool LoopbackUri(string? endpoint) => endpoint != null &&
             Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) && LoopbackHost(uri.Host);
         static bool LoopbackSsh(string? endpoint)
         {
-            if (endpoint == null) return false;
-            if (LoopbackUri(endpoint)) return true;
+            if (endpoint == null)
+                return false;
+            if (LoopbackUri(endpoint))
+                return true;
             var match = Regex.Match(endpoint, @"^(?:[A-Za-z0-9._-]+@)?(?<host>[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[^:]+$");
             return match.Success && LoopbackHost(match.Groups["host"].Value);
         }
@@ -40,7 +46,11 @@ namespace PowerShell7Guard
         static readonly Dictionary<string, (string Stamp, Mark[] Marks)> Witnesses =
             new Dictionary<string, (string, Mark[])>(StringComparer.OrdinalIgnoreCase);
         static string EnvKey(string scope, string name) => "env:" + scope + ":" + name;
-        static bool HasWitness(string key) { lock (WitnessGate) return Witnesses.ContainsKey(key); }
+        static bool HasWitness(string key)
+        {
+            lock (WitnessGate)
+                return Witnesses.ContainsKey(key);
+        }
         static Mark[] Witness(string key, string stamp)
         {
             lock (WitnessGate)
@@ -58,13 +68,20 @@ namespace PowerShell7Guard
 
         // A projected path string can be passed to a path parameter, but unlike
         // a FileInfo it is not a file upload when used as a multipart field.
-        enum PathKind { FileInfo, DirectoryInfo, PathString }
+        enum PathKind
+        {
+            FileInfo, DirectoryInfo, PathString
+        }
 
         sealed class FileReference : IEquatable<FileReference>
         {
             internal readonly string Path;
             internal readonly PathKind Kind;
-            internal FileReference(string path, PathKind kind = PathKind.FileInfo) { Path = path; Kind = kind; }
+            internal FileReference(string path, PathKind kind = PathKind.FileInfo)
+            {
+                Path = path;
+                Kind = kind;
+            }
             public bool Equals(FileReference? other) => other != null && other.Kind == Kind && PathEq(other.Path, Path);
             public override bool Equals(object? obj) => obj is FileReference other && Equals(other);
             public override int GetHashCode() => (int)Kind ^ StringComparer.OrdinalIgnoreCase.GetHashCode(Path);
@@ -74,7 +91,10 @@ namespace PowerShell7Guard
         {
             // Membership is fixed when Get-ChildItem runs. A file's bytes are sampled at the send.
             internal readonly Payload[] Records;
-            internal FileSetReference(Payload[] records) { Records = records; }
+            internal FileSetReference(Payload[] records)
+            {
+                Records = records;
+            }
         }
 
         sealed class Payload
@@ -156,10 +176,13 @@ namespace PowerShell7Guard
                 try
                 {
                     if (string.IsNullOrWhiteSpace(raw) || raw!.IndexOfAny(new[] { '*', '?', '[', ']', '\0' }) >= 0 ||
-                        raw.IndexOf(':', raw.Length > 1 && raw[1] == ':' ? 2 : 0) >= 0) return null;
+                        raw.IndexOf(':', raw.Length > 1 && raw[1] == ':' ? 2 : 0) >= 0)
+                        return null;
                     bool driveAbsolute = raw.Length > 2 && raw[1] == ':' && (raw[2] == '\\' || raw[2] == '/');
-                    if (Path.IsPathRooted(raw) && !driveAbsolute) return null;
-                    if (!driveAbsolute && string.IsNullOrEmpty(directory)) return null;
+                    if (Path.IsPathRooted(raw) && !driveAbsolute)
+                        return null;
+                    if (!driveAbsolute && string.IsNullOrEmpty(directory))
+                        return null;
                     var path = Path.GetFullPath(driveAbsolute ? raw : Path.Combine(directory!, raw));
                     return Local(path) ? path : null;
                 }
@@ -167,7 +190,8 @@ namespace PowerShell7Guard
             }
             internal static string? ExternalRulePath(string? raw)
             {
-                if (string.IsNullOrWhiteSpace(raw) || raw.IndexOfAny(new[] { '*', '?', '[', ']', '\0' }) >= 0) return null;
+                if (string.IsNullOrWhiteSpace(raw) || raw.IndexOfAny(new[] { '*', '?', '[', ']', '\0' }) >= 0)
+                    return null;
                 try
                 {
                     raw = raw.Replace('/', (char)92);
@@ -175,12 +199,14 @@ namespace PowerShell7Guard
                     {
                         var tail = raw.Substring(2).Split((char)92);
                         if (raw.IndexOf(':') >= 0 || tail.Length < 3 || tail[0].Length == 0 || tail[0] == "." ||
-                            tail[1].Length == 0 || tail[1] == "." || tail[1] == ".." || tail[2].Length == 0) return null;
+                            tail[1].Length == 0 || tail[1] == "." || tail[1] == ".." || tail[2].Length == 0)
+                            return null;
                         var full = Path.GetFullPath(raw);
                         return full.Length > Path.GetPathRoot(full)!.Length ? full : null;
                     }
                     if (raw.Length < 4 || raw[1] != ':' || raw[2] != (char)92 || raw.IndexOf(':', 2) >= 0 ||
-                        GetDriveTypeW(raw.Substring(0, 3)) is not (2 or 4)) return null;
+                        GetDriveTypeW(raw.Substring(0, 3)) is not (2 or 4))
+                        return null;
                     return Path.GetFullPath(raw);
                 }
                 catch { return null; }
@@ -190,8 +216,12 @@ namespace PowerShell7Guard
             internal static string? TargetStamp(string path)
             {
                 var file = TrySample(path, false);
-                if (file != null) return file.Stamp;
-                try { return !ClearAncestors(Path.GetDirectoryName(path)!) || File.Exists(path) || Directory.Exists(path) ? null : ""; }
+                if (file != null)
+                    return file.Stamp;
+                try
+                {
+                    return !ClearAncestors(Path.GetDirectoryName(path)!) || File.Exists(path) || Directory.Exists(path) ? null : "";
+                }
                 catch { return null; }
             }
             [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -207,10 +237,12 @@ namespace PowerShell7Guard
                 const uint openReparsePoint = 0x00200000, backupSemantics = 0x02000000, getReparsePoint = 0x900a8;
                 using var link = CreateFileW(path, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero,
                     FileMode.Open, openReparsePoint | backupSemantics, IntPtr.Zero);
-                if (link.IsInvalid) return null;
+                if (link.IsInvalid)
+                    return null;
                 var buffer = new byte[16 * 1024]; // MAXIMUM_REPARSE_DATA_BUFFER_SIZE from winnt.h
                 if (!DeviceIoControl(link, getReparsePoint, IntPtr.Zero, 0, buffer, buffer.Length, out int count, IntPtr.Zero) ||
-                    count < 16) return null;
+                    count < 16)
+                    return null;
                 int header = BitConverter.ToUInt32(buffer, 0) switch
                 {
                     0xa000000c => 20, // IO_REPARSE_TAG_SYMLINK
@@ -219,10 +251,13 @@ namespace PowerShell7Guard
                 };
                 int offset = header + BitConverter.ToUInt16(buffer, 8);
                 int length = BitConverter.ToUInt16(buffer, 10);
-                if (header == 0 || (offset & 1) != 0 || (length & 1) != 0 || length == 0 || offset > count - length) return null;
+                if (header == 0 || (offset & 1) != 0 || (length & 1) != 0 || length == 0 || offset > count - length)
+                    return null;
                 string target = Encoding.Unicode.GetString(buffer, offset, length);
-                if (header == 20 && BitConverter.ToUInt32(buffer, 16) == 1) return target;
-                if (!target.StartsWith(@"\??\", StringComparison.Ordinal)) return null;
+                if (header == 20 && BitConverter.ToUInt32(buffer, 16) == 1)
+                    return target;
+                if (!target.StartsWith(@"\??\", StringComparison.Ordinal))
+                    return null;
                 string local = target.Substring(4);
                 return Local(local) ? local : null;
             }
@@ -237,22 +272,28 @@ namespace PowerShell7Guard
                     {
                         string current = Path.GetPathRoot(path)!;
                         string[] parts = path.Substring(current.Length).Split(Path.DirectorySeparatorChar);
-                        if (parts.Length > Limits.MaxPathDepth) return null;
+                        if (parts.Length > Limits.MaxPathDepth)
+                            return null;
                         bool redirected = false;
                         for (int i = 0; i < parts.Length; i++)
                         {
-                            if (parts[i].Length == 0) continue;
+                            if (parts[i].Length == 0)
+                                continue;
                             current = Path.Combine(current, parts[i]);
                             var attr = File.GetAttributes(current);
-                            if ((attr & FileAttributes.ReparsePoint) == 0) continue;
-                            if (!links.Add(current) || !withinBudget()) return null;
+                            if ((attr & FileAttributes.ReparsePoint) == 0)
+                                continue;
+                            if (!links.Add(current) || !withinBudget())
+                                return null;
                             var resolved = Bind(LinkTarget(current), Path.GetDirectoryName(current));
-                            if (resolved == null) return null;
+                            if (resolved == null)
+                                return null;
                             path = parts.Skip(i + 1).Aggregate(resolved, Path.Combine);
                             redirected = true;
                             break;
                         }
-                        if (!redirected) return path;
+                        if (!redirected)
+                            return path;
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
@@ -260,9 +301,11 @@ namespace PowerShell7Guard
             }
             internal static bool ClearAncestors(string path)
             {
-                if (!Local(path)) return false;
+                if (!Local(path))
+                    return false;
                 var tree = new Stack<string>();
-                for (string? p = path; p != null && tree.Count < Limits.MaxPathDepth; p = Path.GetDirectoryName(p)) tree.Push(p);
+                for (string? p = path; p != null && tree.Count < Limits.MaxPathDepth; p = Path.GetDirectoryName(p))
+                    tree.Push(p);
                 try
                 {
                     return tree.Count > 0 && Path.GetDirectoryName(tree.Peek()) == null && tree.All(p => (File.GetAttributes(p) & FileAttributes.ReparsePoint) == 0);
@@ -275,7 +318,8 @@ namespace PowerShell7Guard
             {
                 try
                 {
-                    if (!ClearAncestors(path) || dataStream != null && !SafeStreamName(dataStream)) return null;
+                    if (!ClearAncestors(path) || dataStream != null && !SafeStreamName(dataStream))
+                        return null;
                     string selected = dataStream == null ? path : path + ":" + dataStream;
                     using var opened = new FileStream(selected, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
                         4096, FileOptions.SequentialScan);
@@ -287,24 +331,31 @@ namespace PowerShell7Guard
                         name.EnsureCapacity((int)length + 1);
                         length = GetFinalPathNameByHandleW(handle, name, (uint)name.Capacity, 0);
                     }
-                    if (length == 0 || length >= name.Capacity || !GetFileInformationByHandle(handle, out var id)) return null;
+                    if (length == 0 || length >= name.Capacity || !GetFileInformationByHandle(handle, out var id))
+                        return null;
                     var final = name.ToString();
-                    if (final.StartsWith(@"\\?\", StringComparison.Ordinal)) final = final.Substring(4);
-                    if (!Local(final)) return null;
-                    if (dataStream != null && !PathEq(final, selected) && !PathEq(final, selected + ":$DATA")) return null;
+                    if (final.StartsWith(@"\\?\", StringComparison.Ordinal))
+                        final = final.Substring(4);
+                    if (!Local(final))
+                        return null;
+                    if (dataStream != null && !PathEq(final, selected) && !PathEq(final, selected + ":$DATA"))
+                        return null;
                     var stamp = Stamp(id);
                     var capture = new Sample { Path = final, Stamp = stamp, Size = ((long)id.sizeHigh << 32) | id.sizeLow };
                     // Let a caller decide from the verified handle identity before any
                     // content I/O. If bytes are needed, read from this same handle.
-                    if (!content || (needsContent != null && !needsContent(capture))) return capture;
+                    if (!content || (needsContent != null && !needsContent(capture)))
+                        return capture;
                     var stream = reader?.Invoke(opened) ?? opened;
                     long size = stream.Length;
                     reserve?.Invoke(size);
                     if (streamOnly || size > MaxContent || size > maxBytes)
                     {
-                        if (scanStream == null) return capture;
+                        if (scanStream == null)
+                            return capture;
                         scanStream(stream, size, capture);
-                        if (!GetFileInformationByHandle(handle, out var checkedId) || Stamp(checkedId) != stamp) return null;
+                        if (!GetFileInformationByHandle(handle, out var checkedId) || Stamp(checkedId) != stamp)
+                            return null;
                         return capture;
                     }
                     var bytes = new byte[(int)size];
@@ -312,7 +363,8 @@ namespace PowerShell7Guard
                     while (cursor < bytes.Length)
                     {
                         int read = stream.Read(bytes, cursor, bytes.Length - cursor);
-                        if (read == 0) return null;
+                        if (read == 0)
+                            return null;
                         cursor += read;
                     }
                     if (stream.ReadByte() != -1 || !GetFileInformationByHandle(handle, out var after) || Stamp(after) != stamp)
@@ -328,14 +380,27 @@ namespace PowerShell7Guard
                 Encoding encoding = fallback;
                 start = 0;
                 if (count >= 4 && data[0] == 255 && data[1] == 254 && data[2] == 0 && data[3] == 0)
-                { encoding = new UTF32Encoding(false, true, true); start = 4; }
+                {
+                    encoding = new UTF32Encoding(false, true, true);
+                    start = 4;
+                }
                 else if (count >= 4 && data[0] == 0 && data[1] == 0 && data[2] == 254 && data[3] == 255)
-                { encoding = new UTF32Encoding(true, true, true); start = 4; }
+                {
+                    encoding = new UTF32Encoding(true, true, true);
+                    start = 4;
+                }
                 else if (count >= 2 && data[0] == 255 && data[1] == 254)
-                { encoding = new UnicodeEncoding(false, true, true); start = 2; }
+                {
+                    encoding = new UnicodeEncoding(false, true, true);
+                    start = 2;
+                }
                 else if (count >= 2 && data[0] == 254 && data[1] == 255)
-                { encoding = new UnicodeEncoding(true, true, true); start = 2; }
-                else if (count >= 3 && data[0] == 239 && data[1] == 187 && data[2] == 191) start = 3;
+                {
+                    encoding = new UnicodeEncoding(true, true, true);
+                    start = 2;
+                }
+                else if (count >= 3 && data[0] == 239 && data[1] == 187 && data[2] == 191)
+                    start = 3;
                 return encoding;
             }
             internal static string? Decode(byte[] data)
@@ -361,28 +426,33 @@ namespace PowerShell7Guard
             static extern int RegCloseKey(IntPtr handle);
             internal static string? Owner(string scope)
             {
-                if (scope == "machine") return Environment.MachineName;
+                if (scope == "machine")
+                    return Environment.MachineName;
                 try
                 {
                     var type = Type.GetType("System.Security.Principal.WindowsIdentity, System.Security.Principal.Windows");
                     var identity = type?.GetMethod("GetCurrent", Type.EmptyTypes)?.Invoke(null, null);
                     using var dispose = identity as IDisposable;
-                    return Prop(Prop(identity, "User"), "Value") as string;
+                    return ReadProperty(ReadProperty(identity, "User"), "Value") as string;
                 }
                 catch { return null; }
             }
             internal static bool Read(string scope, string name, out string? value, out string stamp)
             {
-                value = null; stamp = "";
+                value = null;
+                stamp = "";
                 var host = scope == "user" ? new IntPtr(unchecked((int)0x80000001)) : new IntPtr(unchecked((int)0x80000002));
                 string key = scope == "user" ? "Environment" : @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
-                if (RegOpenKeyExW(host, key, 0, 1 | 0x100, out var handle) != 0) return false;
+                if (RegOpenKeyExW(host, key, 0, 1 | 0x100, out var handle) != 0)
+                    return false;
                 try
                 {
                     var n = IntPtr.Zero;
-                    if (RegQueryInfoKeyW(handle, n, n, n, n, n, n, n, n, n, n, out var before) != 0) return false;
+                    if (RegQueryInfoKeyW(handle, n, n, n, n, n, n, n, n, n, n, out var before) != 0)
+                        return false;
                     value = Environment.GetEnvironmentVariable(name, scope == "user" ? EnvironmentVariableTarget.User : EnvironmentVariableTarget.Machine);
-                    if (RegQueryInfoKeyW(handle, n, n, n, n, n, n, n, n, n, n, out var after) != 0 || before != after) return false;
+                    if (RegQueryInfoKeyW(handle, n, n, n, n, n, n, n, n, n, n, out var after) != 0 || before != after)
+                        return false;
                     stamp = before.ToString("x", CultureInfo.InvariantCulture);
                     return true;
                 }
@@ -397,7 +467,11 @@ namespace PowerShell7Guard
             readonly byte[] digest;
             readonly string suffix;
             FileContentProof(long prefixLength, byte[] digest, string suffix)
-            { PrefixLength = prefixLength; this.digest = digest; this.suffix = suffix; }
+            {
+                PrefixLength = prefixLength;
+                this.digest = digest;
+                this.suffix = suffix;
+            }
 
             internal FileContentProof? Append(string text) =>
                 (long)suffix.Length + text.Length <= MaxContent / sizeof(char) ?
@@ -409,9 +483,11 @@ namespace PowerShell7Guard
                 var buffer = new byte[32768];
                 while (count > 0)
                 {
-                    if (!withinTime()) return null;
+                    if (!withinTime())
+                        return null;
                     int n = input.Read(buffer, 0, (int)Math.Min(count, buffer.Length));
-                    if (n == 0) return null;
+                    if (n == 0)
+                        return null;
                     hash.AppendData(buffer, 0, n);
                     count -= n;
                 }
@@ -423,7 +499,8 @@ namespace PowerShell7Guard
                 FileContentProof? proof = null;
                 var seen = Disk.TrySample(path, true, limit, (input, size, _) =>
                 {
-                    if (size <= limit && Hash(input, size, withinTime) is byte[] hash) proof = new FileContentProof(size, hash, "");
+                    if (size <= limit && Hash(input, size, withinTime) is byte[] hash)
+                        proof = new FileContentProof(size, hash, "");
                 }, reserve, streamOnly: true);
                 return seen?.Stamp == stamp ? proof : null;
             }
@@ -431,21 +508,25 @@ namespace PowerShell7Guard
             internal Disk.Sample? Confirm(string path)
             {
                 var policy = Store.Current(out var issue);
-                if (policy == null || issue != "") return null;
+                if (policy == null || issue != "")
+                    return null;
                 var clock = Stopwatch.StartNew();
                 bool valid = false;
                 var after = Disk.TrySample(path, true, scanStream: (input, size, _) =>
                 {
                     if (policy.MaxFileBytes != 0 && size > policy.MaxFileBytes ||
                         policy.MaxTotalFileBytes != 0 && size > policy.MaxTotalFileBytes ||
-                        size < PrefixLength || size - PrefixLength > MaxContent) return;
+                        size < PrefixLength || size - PrefixLength > MaxContent)
+                        return;
                     if (Hash(input, PrefixLength, () => clock.ElapsedMilliseconds <= policy.FileScanBudgetMs) is not byte[] actual ||
-                        !digest.SequenceEqual(actual)) return;
+                        !digest.SequenceEqual(actual))
+                        return;
                     var tail = new byte[(int)(size - PrefixLength)];
                     for (int offset = 0; offset < tail.Length;)
                     {
                         int n = input.Read(tail, offset, tail.Length - offset);
-                        if (n == 0) return;
+                        if (n == 0)
+                            return;
                         offset += n;
                     }
                     valid = suffix.Length == 0 ? tail.Length == 0 :
@@ -472,23 +553,27 @@ namespace PowerShell7Guard
             int registered;
             internal void Register()
             {
-                if (Journal != null) return;
+                if (Journal != null)
+                    return;
                 PendingFiles.AddOrUpdate(Key, 1, (_, n) => n + 1);
                 Interlocked.Exchange(ref registered, 1);
             }
             void Release()
             {
-                if (Interlocked.Exchange(ref registered, 0) == 0) return;
+                if (Interlocked.Exchange(ref registered, 0) == 0)
+                    return;
                 while (PendingFiles.TryGetValue(Key, out var n))
                 {
                     if (n <= 1)
                     {
-                        if (((ICollection<KeyValuePair<string, int>>)PendingFiles).Remove(new KeyValuePair<string, int>(Key, n))) break;
+                        if (((ICollection<KeyValuePair<string, int>>)PendingFiles).Remove(new KeyValuePair<string, int>(Key, n)))
+                            break;
                     }
-                    else if (PendingFiles.TryUpdate(Key, n - 1, n)) break;
+                    else if (PendingFiles.TryUpdate(Key, n - 1, n))
+                        break;
                 }
             }
-            internal void Commit(bool success, State state)
+            internal void Commit(bool success, RunspaceCache state)
             {
                 if (Journal != null)
                 {
@@ -497,13 +582,18 @@ namespace PowerShell7Guard
                         var status = Journal.Finish();
                         lock (state.Gate)
                         {
-                            if (state.PolicyReports.Count >= MaxEffects) state.PolicyReports.RemoveAt(0);
-                            state.PolicyReports.Add(Data("kind", "git-observation", "target", Target, "status", status));
+                            if (state.PolicyReports.Count >= MaxEffects)
+                                state.PolicyReports.RemoveAt(0);
+                            state.PolicyReports.Add(CreateReportFields("kind", "git-observation", "target", Target, "status", status));
                         }
                     }
                     return;
                 }
-                if (!success) { Release(); return; }
+                if (!success)
+                {
+                    Release();
+                    return;
+                }
                 Disk.Sample? after = null;
                 string? owner = null, envStamp = null;
                 try
@@ -515,7 +605,10 @@ namespace PowerShell7Guard
                             !(Archive != null ? AdapterContext.ConfirmsArchive(after.Bytes, Archive) :
                               Bytes != null ? Bytes.SequenceEqual(after.Bytes) :
                               Value != null && (after.Text == Value || (!ExactText && after.Text == Value + Environment.NewLine)))))
-                        { Release(); return; }
+                        {
+                            Release();
+                            return;
+                        }
                         Remember(after.Path, after.Stamp, Tags);
                     }
                     else
@@ -523,7 +616,10 @@ namespace PowerShell7Guard
                         owner = DurableEnv.Owner(Scope);
                         if (owner == null || !DurableEnv.Read(Scope, Name, out var actual, out var stamp) ||
                             stamp == Before || actual != Value)
-                        { Release(); return; }
+                        {
+                            Release();
+                            return;
+                        }
                         envStamp = stamp;
                         Remember(Key, stamp, Tags);
                     }
@@ -547,8 +643,9 @@ namespace PowerShell7Guard
                     {
                         lock (state.Gate)
                         {
-                            if (state.PolicyReports.Count >= MaxEffects) state.PolicyReports.RemoveAt(0);
-                            state.PolicyReports.Add(Data("kind", File ? "copy" : "persistent-variable", "target", File ? Target : Name,
+                            if (state.PolicyReports.Count >= MaxEffects)
+                                state.PolicyReports.RemoveAt(0);
+                            state.PolicyReports.Add(CreateReportFields("kind", File ? "copy" : "persistent-variable", "target", File ? Target : Name,
                                 "scope", Scope, "status", outcome));
                         }
                         Release();
@@ -566,31 +663,44 @@ namespace PowerShell7Guard
             readonly HashSet<(string Kind, string Source, int Stage, string Rule, string Origin)> sourceKeys =
                 new HashSet<(string, string, int, string, string)>();
             internal int OmittedSources, OmittedEvidence;
-            internal void Source(string kind, string source, int stage, IEnumerable<Mark> tags)
+            internal void RecordSensitiveSource(string kind, string source, int stage, IEnumerable<Mark> tags)
             {
                 foreach (var mark in tags)
                 {
                     var key = (kind, source, stage, mark.Id, mark.Origin);
-                    if (sourceKeys.Count < Limits.MaxWitnesses && !sourceKeys.Add(key)) continue;
-                    if (Sources.Count >= MaxEffects) { OmittedSources++; continue; }
-                    Sources.Add(Data("kind", kind, "stage", stage, "source", source, "mark", mark.Report()));
+                    if (sourceKeys.Count < Limits.MaxWitnesses && !sourceKeys.Add(key))
+                        continue;
+                    if (Sources.Count >= MaxEffects)
+                    {
+                        OmittedSources++;
+                        continue;
+                    }
+                    Sources.Add(CreateReportFields("kind", kind, "stage", stage, "source", source, "mark", mark.Report()));
                 }
             }
             internal int Decision;
             internal object? PrimaryEvidence;
             internal string Reason = "uncovered:command-shape";
             internal string Configuration = "";
-            internal void Result(int result, string reason, object evidence)
+            internal void RecordDecision(int result, string reason, object evidence)
             {
-                int Order(int n) => n == 1 ? 5 : n == 3 ? 4 : n == 5 ? 3 : n == 6 ? 2 : n == 2 ? 1 : 0;
-                bool primary = Order(result) > Order(Decision);
-                if (Evidence.Count < MaxEffects) Evidence.Add(evidence);
+                bool primary = OutboundTransferPolicy.HasHigherPriority(
+                    OutboundDecisionPresenter.FromReportCode(result),
+                    OutboundDecisionPresenter.FromReportCode(Decision));
+                if (Evidence.Count < MaxEffects)
+                    Evidence.Add(evidence);
                 else
                 {
                     OmittedEvidence++;
-                    if (primary) Evidence[Evidence.Count - 1] = evidence;
+                    if (primary)
+                        Evidence[Evidence.Count - 1] = evidence;
                 }
-                if (primary) { Decision = result; Reason = reason; PrimaryEvidence = evidence; }
+                if (primary)
+                {
+                    Decision = result;
+                    Reason = reason;
+                    PrimaryEvidence = evidence;
+                }
             }
         }
     }

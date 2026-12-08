@@ -33,8 +33,7 @@ try {
     )
     $arguments[3] = [string[]]($selection + $Refspec)
     $entry.Invoke($null, $arguments)
-}
-finally {
+} finally {
     $bytes.Dispose()
     $context.Unload()
 }
